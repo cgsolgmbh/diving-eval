@@ -462,7 +462,10 @@ def _is_athleteyearstatus_table(table):
 
 
 def _athleteyearstatus_year_key(value):
-    return f"injuryflags:{str(value).strip()}"
+    text = str(value or "").strip()
+    if text.lower().startswith("injuryflags:"):
+        text = text.split(":", 1)[1].strip()
+    return text[:10]
 
 
 def _athleteyearstatus_year_from_key(value):

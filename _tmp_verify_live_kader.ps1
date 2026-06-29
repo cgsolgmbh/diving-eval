@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 
-$repo = Split-Path -Parent $PSScriptRoot
+$repo = $PSScriptRoot
 if (-not $repo -or -not (Test-Path (Join-Path $repo 'pubprofile.xml'))) {
     $repo = (Get-Location).Path
 }

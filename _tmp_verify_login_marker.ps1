@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path -Parent $PSScriptRoot
+$repo = $PSScriptRoot
 if (-not $repo -or -not (Test-Path (Join-Path $repo 'pubprofile.xml'))) { $repo = (Get-Location).Path }
 [xml]$xml = Get-Content -Raw -Path (Join-Path $repo 'pubprofile.xml')
 $profile = $xml.publishData.publishProfile | Where-Object { $_.publishMethod -eq 'MSDeploy' } | Select-Object -First 1

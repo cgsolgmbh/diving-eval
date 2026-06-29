@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 
-$repo = Split-Path -Parent $PSScriptRoot
+$repo = $PSScriptRoot
 if (-not $repo -or -not (Test-Path (Join-Path $repo 'app.py'))) {
     $repo = (Get-Location).Path
 }
@@ -30,6 +30,7 @@ Set-Content -Path $dotVersionPath -Value $version -Encoding UTF8
 
 $files = @(
     @{ Source = (Join-Path $repo 'app.py'); Target = 'app.py' },
+    @{ Source = (Join-Path $repo 'db.py'); Target = 'db.py' },
     @{ Source = $appVersionPath; Target = 'app_version.txt' },
     @{ Source = $dotVersionPath; Target = '.app_version' }
 )
@@ -45,16 +46,19 @@ foreach ($baseUrl in $baseUrls) {
 
         $liveVersion = (Invoke-WebRequest -Method Get -Uri "$baseUrl/app_version.txt" -Headers $headers -UseBasicParsing).Content.Trim()
         $liveApp = (Invoke-WebRequest -Method Get -Uri "$baseUrl/app.py" -Headers $headers -UseBasicParsing).Content
+        $liveDb = (Invoke-WebRequest -Method Get -Uri "$baseUrl/db.py" -Headers $headers -UseBasicParsing).Content
         $hasFunction = $liveApp -match 'def show_kaderzugehoerigkeiten'
         $hasMenu = $liveApp -match 'Kaderzu'
         $hasNoCompQuery = $liveApp -match 'competitions", select="\*"'
+        $hasDbYearTrimFix = $liveDb -match [regex]::Escape('text = text.split(":", 1)[1].strip()')
 
         @(
             "TARGET=$baseUrl",
             "LIVE_VERSION=$liveVersion",
             "LIVE_HAS_MENU=$hasMenu",
             "LIVE_HAS_FUNCTION=$hasFunction",
-            "LIVE_HAS_NO_COMP_QUERY=$hasNoCompQuery"
+            "LIVE_HAS_NO_COMP_QUERY=$hasNoCompQuery",
+            "LIVE_DB_HAS_YEAR_TRIM_FIX=$hasDbYearTrimFix"
         ) | Add-Content -Path $resultFile -Encoding UTF8
     }
     catch {
