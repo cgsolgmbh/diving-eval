@@ -4,6 +4,7 @@ import time
 import importlib
 import site
 import sys
+import math
 import pymssql
 
 try:
@@ -20,6 +21,41 @@ except Exception:
 _DB_DRIVER = None
 _LAST_CANDIDATES = None
 _LOGGER = logging.getLogger(__name__)
+
+
+def _normalize_sql_param(value):
+    """Convert non-SQL-safe Python values (like NaN) to DB-safe values."""
+    if value is None:
+        return None
+
+    # Unwrap NumPy scalar-like values when available.
+    try:
+        if hasattr(value, "item") and not isinstance(value, (str, bytes, bytearray)):
+            value = value.item()
+    except Exception:
+        pass
+
+    # NaN is not comparable to itself.
+    try:
+        if value != value:
+            return None
+    except Exception:
+        pass
+
+    # pyodbc rejects non-finite floats in RPC parameter binding.
+    try:
+        if isinstance(value, float) and not math.isfinite(value):
+            return None
+    except Exception:
+        pass
+
+    return value
+
+
+def _normalize_sql_params(params):
+    if not params:
+        return ()
+    return tuple(_normalize_sql_param(p) for p in params)
 
 
 def _iter_extra_site_paths():
@@ -388,8 +424,9 @@ def query(sql, params=None):
             cursor = conn.cursor(as_dict=True)
             sql_exec = sql
         started = time.time()
+        params_exec = _normalize_sql_params(params)
         _log(f"DB query start driver={_DB_DRIVER} sql={sql_exec!r} params={params!r}")
-        cursor.execute(sql_exec, params or ())
+        cursor.execute(sql_exec, params_exec)
         rows = _as_dict_rows(cursor)
         _log(f"DB query success driver={_DB_DRIVER} rows={len(rows)} elapsed={time.time() - started:.2f}s sql={sql_exec!r}")
         return rows
@@ -407,8 +444,9 @@ def execute(sql, params=None):
     try:
         cursor = conn.cursor()
         sql_exec = sql.replace("%s", "?") if _DB_DRIVER == "pyodbc" else sql
+        params_exec = _normalize_sql_params(params)
         _log(f"DB execute start driver={_DB_DRIVER} sql={sql_exec!r} params={params!r}")
-        cursor.execute(sql_exec, params or ())
+        cursor.execute(sql_exec, params_exec)
         conn.commit()
         _log(f"DB execute success driver={_DB_DRIVER} sql={sql_exec!r}")
     except Exception as exc:
@@ -419,8 +457,53 @@ def execute(sql, params=None):
         conn.close()
 
 
+def _is_athleteyearstatus_table(table):
+    return str(table).strip().lower() == "athleteyearstatus"
+
+
+def _athleteyearstatus_year_key(value):
+    return f"injuryflags:{str(value).strip()}"
+
+
+def _athleteyearstatus_year_from_key(value):
+    text = str(value or "").strip()
+    prefix = "injuryflags:"
+    return text[len(prefix):] if text.lower().startswith(prefix) else text
+
+
+def _athleteyearstatus_select_sql(select_clause):
+    injured_expr = (
+        "CAST(CASE WHEN LOWER(ISNULL([quality], '')) IN "
+        "('injured', 'verletzt', '1', 'true', 'yes', 'y') THEN 1 ELSE 0 END AS BIT) AS [injured]"
+    )
+    if str(select_clause).strip() == "*":
+        return f"[id], [first_name], [last_name], REPLACE([PisteYear], 'injuryflags:', '') AS [PisteYear], {injured_expr}"
+    return str(select_clause).replace("[PisteYear]", "REPLACE([PisteYear], 'injuryflags:', '') AS [PisteYear]").replace("injured", injured_expr)
+
+
+def _athleteyearstatus_filters(filters):
+    mapped = {k: v for k, v in filters.items() if k != "injured"}
+    if "PisteYear" in mapped:
+        mapped["PisteYear"] = _athleteyearstatus_year_key(mapped["PisteYear"])
+    mapped["toolenvironment"] = "injuryflags"
+    return mapped
+
+
+def _athleteyearstatus_payload(data):
+    injured_value = data.get("injured")
+    mapped = {k: v for k, v in data.items() if k != "injured"}
+    if "PisteYear" in mapped:
+        mapped["PisteYear"] = _athleteyearstatus_year_key(mapped["PisteYear"])
+    mapped["toolenvironment"] = "injuryflags"
+    mapped["quality"] = "injured" if str(injured_value).strip().lower() in ("1", "true", "yes", "y") else ""
+    return mapped
+
+
 def table_select(table, select="*", **filters):
     """Simple SELECT with optional equality filters."""
+    if _is_athleteyearstatus_table(table):
+        mapped_filters = _athleteyearstatus_filters(filters)
+        return table_select("socadditionalvalues", _athleteyearstatus_select_sql(select), **mapped_filters)
     where = ""
     params = []
     if filters:
@@ -432,6 +515,8 @@ def table_select(table, select="*", **filters):
 
 def table_insert(table, data: dict):
     """INSERT a single row. Auto-assigns integer id if not provided (skipped for UNIQUEIDENTIFIER tables)."""
+    if _is_athleteyearstatus_table(table):
+        return table_insert("socadditionalvalues", _athleteyearstatus_payload(data))
     if "id" not in data:
         try:
             rows = query(f"SELECT ISNULL(MAX(id), 0) AS max_id FROM [{table}]")
@@ -445,6 +530,8 @@ def table_insert(table, data: dict):
 
 def table_update(table, data: dict, **filters):
     """UPDATE rows matching filters."""
+    if _is_athleteyearstatus_table(table):
+        return table_update("socadditionalvalues", _athleteyearstatus_payload(data), **_athleteyearstatus_filters(filters))
     set_clause = ", ".join(f"[{k}] = %s" for k in data)
     where_clause = " AND ".join(f"[{k}] = %s" for k in filters)
     params = list(data.values()) + list(filters.values())
@@ -453,5 +540,7 @@ def table_update(table, data: dict, **filters):
 
 def table_delete(table, **filters):
     """DELETE rows matching filters."""
+    if _is_athleteyearstatus_table(table):
+        return table_delete("socadditionalvalues", **_athleteyearstatus_filters(filters))
     where_clause = " AND ".join(f"[{k}] = %s" for k in filters)
     execute(f"DELETE FROM [{table}] WHERE {where_clause}", list(filters.values()))
