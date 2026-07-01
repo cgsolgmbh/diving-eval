@@ -967,6 +967,31 @@ def manage_results_entry():
             st.dataframe(pd.DataFrame(skipped_rows))
 
 # Athleten bearbeiten
+def _build_team_maps():
+    teams = db.table_select("team", "ShortName, FullName")
+    short_to_full = {}
+    normalized_to_short = {}
+
+    for row in teams or []:
+        short = str(row.get("ShortName") or "").strip()
+        full = str(row.get("FullName") or "").strip()
+        if not short:
+            continue
+        short_to_full[short] = full or short
+        normalized_to_short[short.lower()] = short
+        if full:
+            normalized_to_short[full.lower()] = short
+
+    return short_to_full, normalized_to_short
+
+
+def _normalize_club_to_shortname(club_value, normalized_to_short):
+    value = str(club_value or "").strip()
+    if not value:
+        return ""
+    return normalized_to_short.get(value.lower(), value)
+
+
 def edit_athletes():
     st.header("✏️ Athleten bearbeiten")
     try:
@@ -1016,10 +1041,16 @@ def edit_athletes():
             bd = datetime.datetime.strptime(bd, "%Y-%m-%d").date()
         birthdate = st.date_input("Geburtsdatum", bd)
         sex = st.selectbox("Geschlecht", ["male", "female"], index=0 if athlete['sex'] == "male" else 1)
-        teams = db.table_select('team', 'ShortName')
-        club_options = [t['ShortName'] for t in teams if t.get('ShortName')]
-        default_index = club_options.index(athlete['club']) if athlete['club'] in club_options else 0
-        club = st.selectbox("Verein", club_options, index=default_index)
+        short_to_full, normalized_to_short = _build_team_maps()
+        club_options = sorted(short_to_full.keys())
+        current_club = _normalize_club_to_shortname(athlete.get("club"), normalized_to_short)
+        default_index = club_options.index(current_club) if current_club in club_options else 0
+        club = st.selectbox(
+            "Verein",
+            club_options,
+            index=default_index,
+            format_func=lambda s: f"{s} - {short_to_full.get(s, s)}",
+        )
         nationalteam = st.selectbox("Nationalteam", ["yes", "no"], index=0 if athlete['nationalteam'] == "yes" else 1)
 
         if st.button("Aktualisieren"):
@@ -1221,6 +1252,124 @@ def manage_pisteresults_correction():
             if str(a).strip() and str(a).strip().lower() != "nan"
         }
     )
+    selected_athlete = st.selectbox("Athlet", [""] + athletes_in_year, index=0)
+    if not selected_athlete:
+        st.info("Bitte zuerst einen Athleten auswählen.")
+        return
+
+    df_ath = df_year[df_year["athlete_label"] == selected_athlete].copy()
+    if df_ath.empty:
+        st.info("Keine Einträge für den gewählten Athleten gefunden.")
+        return
+
+    disciplines_in_athlete = sorted(
+        {
+            str(d).strip()
+            for d in df_ath["discipline_name"].dropna().tolist()
+            if str(d).strip() and str(d).strip().lower() != "nan"
+        }
+    )
+    selected_discipline = st.selectbox("Disziplin", [""] + disciplines_in_athlete, index=0)
+    if not selected_discipline:
+        st.info("Bitte zuerst eine Disziplin auswählen.")
+    else:
+        df_target = df_ath[df_ath["discipline_name"] == selected_discipline].copy()
+        if df_target.empty:
+            st.info("Kein passender Eintrag gefunden.")
+        else:
+            if len(df_target) > 1:
+                row_options = [
+                    f"id={row.get('id')} | raw={row.get('raw_result')} | points={row.get('points')}"
+                    for _, row in df_target.iterrows()
+                ]
+                selected_row = st.selectbox("Eintrag", row_options)
+                selected_id = int(str(selected_row).split("|")[0].replace("id=", "").strip())
+                current = df_target[df_target["id"] == selected_id].iloc[0]
+            else:
+                current = df_target.iloc[0]
+
+            athlete_id = current.get("athlete_id")
+            athlete_data = athlete_by_id.get(athlete_id, {})
+            sex = athlete_data.get("sex") or current.get("sex")
+            vintage = athlete_data.get("vintage")
+            category = get_category_from_testyear(vintage, selected_year) if vintage else current.get("category")
+
+            st.caption(
+                f"Aktuell: raw_result={current.get('raw_result')}, points={current.get('points')}, category={current.get('category')}, sex={current.get('sex')}"
+            )
+
+            all_disciplines = sorted(set([d.get("name") for d in disciplines if d.get("name")]))
+            current_discipline_name = str(current.get("discipline_name") or "")
+            if current_discipline_name and current_discipline_name not in all_disciplines:
+                all_disciplines.append(current_discipline_name)
+                all_disciplines = sorted(all_disciplines)
+
+            new_discipline_name = st.selectbox(
+                "Neue Disziplin",
+                all_disciplines,
+                index=all_disciplines.index(current_discipline_name) if current_discipline_name in all_disciplines else 0,
+            )
+            new_raw_result = st.text_input("Neuer raw_result", value=str(current.get("raw_result") or ""))
+
+            discipline_id_map = {d.get("name"): d.get("id") for d in disciplines if d.get("name") and d.get("id")}
+
+            if st.button("💾 Speichern"):
+                if not new_raw_result or not str(new_raw_result).strip():
+                    st.error("Bitte einen gültigen raw_result eingeben.")
+                    return
+
+                new_discipline_id = discipline_id_map.get(new_discipline_name)
+                if not new_discipline_id:
+                    st.error("Die gewählte Disziplin konnte nicht zugeordnet werden.")
+                    return
+
+                raw_str = str(new_raw_result).strip()
+                if raw_str == "9999":
+                    raw_to_store = 9999
+                    points = 0
+                else:
+                    try:
+                        raw_to_store = float(raw_str)
+                    except Exception:
+                        st.error("raw_result muss numerisch sein (oder 9999).")
+                        return
+
+                    excluded_ids = {
+                        "640260ec-a094-462d-a69e-d91bbe35d94c",
+                        "5906836a-24aa-40e1-a71f-614a7ea4a825",
+                        "7eb062f7-3329-4cde-8875-bd6fd362137b",
+                    }
+                    if new_discipline_id in excluded_ids:
+                        points = 0
+                    else:
+                        points = get_points(new_discipline_id, raw_to_store, category, sex)
+
+                db.table_update(
+                    "pisteresults",
+                    {
+                        "discipline_id": new_discipline_id,
+                        "raw_result": raw_to_store,
+                        "points": points,
+                        "category": category,
+                        "sex": sex,
+                    },
+                    id=current.get("id"),
+                )
+                st.success("Eintrag aktualisiert.")
+                st.rerun()
+
+            if st.button("🗑️ Eintrag löschen"):
+                db.table_delete("pisteresults", id=current.get("id"))
+                st.warning("Eintrag gelöscht.")
+                st.rerun()
+
+    st.markdown("---")
+    st.subheader("Treffer für Jahr/Athlet")
+    st.dataframe(
+        df_ath[["id", "discipline_name", "raw_result", "points", "category", "sex", "TestYear"]]
+        .sort_values(by=["discipline_name", "id"], ascending=[True, True])
+        .reset_index(drop=True)
+    )
 
 
 def ensure_athleteyearstatus_table():
@@ -1410,8 +1559,11 @@ def import_athletes():
             st.error(f"❌ Die Datei muss folgende Spalten enthalten: {', '.join(required_columns)}")
             return
 
+        short_to_full, normalized_to_short = _build_team_maps()
+
         inserted = 0
         skipped_duplicates = []
+        unknown_clubs = set()
         for _, row in df.iterrows():
             try:
                 birthdate = pd.to_datetime(row['birthdate']).strftime('%Y-%m-%d')
@@ -1430,12 +1582,16 @@ def import_athletes():
                     })
                     continue
 
+                club_value = _normalize_club_to_shortname(row.get('club'), normalized_to_short)
+                if club_value and club_value not in short_to_full:
+                    unknown_clubs.add(str(row.get('club')).strip())
+
                 db.table_insert('athletes', {
                     'first_name': row['first_name'],
                     'last_name': row['last_name'],
                     'birthdate': birthdate,
                     'sex': row['sex'],
-                    'club': row['club'],
+                    'club': club_value,
                     'nationalteam': row['nationalteam'],
                     'vintage': vintage,
                     'full_name': full_name,
@@ -1449,6 +1605,12 @@ def import_athletes():
         if skipped_duplicates:
             st.warning(f"{len(skipped_duplicates)} Athlet(en) wurden nicht importiert, da sie bereits existieren:")
             st.dataframe(pd.DataFrame(skipped_duplicates))
+
+        if unknown_clubs:
+            st.warning(
+                "Folgende Vereine konnten nicht auf bekannte Team-Kürzel gemappt werden und wurden unverändert gespeichert: "
+                + ", ".join(sorted(unknown_clubs))
+            )
 
         st.success(f"✅ {inserted} Athleten erfolgreich importiert.")
 
@@ -4363,7 +4525,7 @@ def soc_full_calculation():
                 and r.get('Competition') in comp_names
                 and str(r.get('NationalTeam') or '').lower() == 'yes'
             ]
-            athlete_data_map[key]["CompPointsNationalTeam"] = "no" if athlete_data_map[key].get("injured") == "yes" else ("yes" if relevant_results else "no")
+            athlete_data_map[key]["CompPointsNationalTeam"] = "yes" if relevant_results else "no"
 
         compresults_regio = fetch_all_rows('compresults', select='first_name, last_name, Competition, RegionalTeam')
         for key in athlete_data_map:
@@ -4376,7 +4538,7 @@ def soc_full_calculation():
                 and r.get('Competition') in comp_names
                 and str(r.get('RegionalTeam') or '').strip().lower() == 'yes'
             ]
-            athlete_data_map[key]["CompPointsRegionalTeam"] = "no" if athlete_data_map[key].get("injured") == "yes" else ("yes" if relevant_results_regio else "no")
+            athlete_data_map[key]["CompPointsRegionalTeam"] = "yes" if relevant_results_regio else "no"
 
         # --- Alle berechneten Daten frisch einfügen ---
         for data in athlete_data_map.values():
@@ -5803,9 +5965,13 @@ def athleten_eingeben():
     birthdate = st.date_input("Geburtsdatum", min_value=datetime.date(1920, 1, 1), max_value=datetime.date.today())
     sex = st.selectbox("Geschlecht", ["male", "female"])
 
-    teams = db.table_select('team', 'FullName, ShortName')
-    club_options = [t['FullName'] for t in teams if t.get('FullName')]
-    club = st.selectbox("Verein", club_options)
+    short_to_full, _ = _build_team_maps()
+    club_options = sorted(short_to_full.keys())
+    club = st.selectbox(
+        "Verein",
+        club_options,
+        format_func=lambda s: f"{s} - {short_to_full.get(s, s)}",
+    )
 
     nationalteam = st.selectbox("Nationalteam", ["yes", "no"])
     vintage = birthdate.year
@@ -5843,10 +6009,19 @@ def show_full_piste_results_clubs():
 
     # Daten laden
     soc_df = pd.DataFrame(fetch_all_rows("socadditionalvalues", select="*"))
-    athletes_df = pd.DataFrame(fetch_all_rows("athletes", select="first_name,last_name,club,birthdate,sex"))
+    athletes_df = pd.DataFrame(fetch_all_rows("athletes", select="first_name,last_name,club,birthdate,sex,category"))
 
     if soc_df.empty or athletes_df.empty:
         st.info("Keine Daten gefunden.")
+        return
+
+    # Exclude technical injury flag helper rows from club results.
+    if "toolenvironment" in soc_df.columns:
+        env = soc_df["toolenvironment"].astype(str).str.strip().str.lower()
+        soc_df = soc_df[env != "injuryflags"].copy()
+
+    if soc_df.empty:
+        st.info("Keine auswertbaren Club-Daten gefunden.")
         return
 
     # Merge für Club, Birthdate, Sex
@@ -5858,19 +6033,52 @@ def show_full_piste_results_clubs():
         suffixes=("", "_athlete")
     )
 
+    # Some socadditionalvalues rows (e.g., injuryflags) are sparse.
+    # Backfill display metadata from athletes after the merge.
+    def _is_missing_value(series):
+        text = series.astype(str).str.strip().str.lower()
+        return series.isna() | text.isin(["", "nan", "none", "null"])
+
+    if "birthdate_athlete" in merged.columns:
+        if "birthdate" not in merged.columns:
+            merged["birthdate"] = merged["birthdate_athlete"]
+        else:
+            missing = _is_missing_value(merged["birthdate"])
+            merged.loc[missing, "birthdate"] = merged.loc[missing, "birthdate_athlete"]
+
+    if "sex_athlete" in merged.columns:
+        if "sex" not in merged.columns:
+            merged["sex"] = merged["sex_athlete"]
+        else:
+            missing = _is_missing_value(merged["sex"])
+            merged.loc[missing, "sex"] = merged.loc[missing, "sex_athlete"]
+
+    if "category_athlete" in merged.columns:
+        if "Category" not in merged.columns:
+            merged["Category"] = merged["category_athlete"]
+        else:
+            missing = _is_missing_value(merged["Category"])
+            merged.loc[missing, "Category"] = merged.loc[missing, "category_athlete"]
+
     # Alter berechnen (aus PisteYear und birthdate)
     merged["Age"] = merged.apply(
         lambda r: int(r["PisteYear"]) - int(str(r["birthdate"])[:4]) if pd.notnull(r["birthdate"]) and pd.notnull(r["PisteYear"]) else None,
         axis=1
     )
 
-    # Bio berechnen
+    # Bio berechnen: nur numerische Felder summieren, Textwerte robust ignorieren.
     bio_fields = [
         "trainingperf", "compenhancement", "resilience", "trainingtime",
-        "trainingsince", "toolenvironment", "quality", "bioagevalue", "mirwaldvalue"
+        "trainingsince", "bioagevalue", "mirwaldvalue"
     ]
-    merged["Bio"] = merged[bio_fields].apply(
-        lambda row: sum([float(row[f]) for f in bio_fields if pd.notnull(row[f]) and str(row[f]) not in ("", "nan")]), axis=1
+    for f in bio_fields:
+        if f not in merged.columns:
+            merged[f] = None
+    merged["Bio"] = (
+        merged[bio_fields]
+        .apply(lambda col: pd.to_numeric(col, errors="coerce"))
+        .fillna(0)
+        .sum(axis=1)
     )
 
     # Spalten umbenennen und zusammenstellen

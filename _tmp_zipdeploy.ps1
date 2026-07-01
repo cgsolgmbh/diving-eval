@@ -1,15 +1,17 @@
 $ErrorActionPreference = 'Stop'
 
-$repo = 'c:\Users\ChristianGreuter\OneDrive - Greuter\Dokumente\GitHub\diving-eval-v2'
-$profilePath = 'C:\Users\ChristianGreuter\Downloads\app-skthun-divingeval-prod.PublishSettings'
-
-[xml]$xml = Get-Content -Raw -Path $profilePath
-$msdeployProfile = $xml.publishData.publishProfile | Where-Object { $_.publishMethod -eq 'MSDeploy' } | Select-Object -First 1
-if (-not $msdeployProfile) {
-    throw 'MSDeploy profile not found'
+$repo = $PSScriptRoot
+if (-not $repo -or -not (Test-Path (Join-Path $repo 'pubprofile.xml'))) {
+    $repo = (Get-Location).Path
 }
 
-$pair = '{0}:{1}' -f $msdeployProfile.userName, $msdeployProfile.userPWD
+[xml]$xml = Get-Content -Raw -Path (Join-Path $repo 'pubprofile.xml')
+$zipProfile = $xml.publishData.publishProfile | Where-Object { $_.publishMethod -eq 'ZipDeploy' } | Select-Object -First 1
+if (-not $zipProfile) {
+    throw 'ZipDeploy profile not found'
+}
+
+$pair = '{0}:{1}' -f $zipProfile.userName, $zipProfile.userPWD
 $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($pair))
 $headers = @{ Authorization = "Basic $basic" }
 
@@ -20,5 +22,11 @@ if (Test-Path $zipPath) {
 
 Compress-Archive -Path (Join-Path $repo 'deploy_package\*') -DestinationPath $zipPath -Force
 
-$response = Invoke-WebRequest -Method Post -Uri 'https://app-skthun-divingeval-prod.scm.azurewebsites.net/api/zipdeploy' -Headers $headers -InFile $zipPath -ContentType 'application/octet-stream' -UseBasicParsing
-$response.Content
+$response = Invoke-WebRequest -Method Post -Uri 'https://app-skthun-divingeval-prod.scm.azurewebsites.net/api/zipdeploy?isAsync=true' -Headers $headers -InFile $zipPath -ContentType 'application/zip' -UseBasicParsing
+Write-Output ("ZIPDEPLOY_STATUS=" + [int]$response.StatusCode)
+if ($response.Headers.Location) {
+    Write-Output ("ZIPDEPLOY_LOCATION=" + $response.Headers.Location)
+}
+if ($response.Content) {
+    Write-Output $response.Content
+}
