@@ -1072,7 +1072,9 @@ def edit_athletes():
 
         st.markdown("---")
         st.subheader("🩹 Verletzungsstatus pro Jahr")
+        st.caption("Neu: Hier kannst du pro Jahr sowohl Verletzt als auch Ausländer setzen.")
         injury_map = load_athleteyearstatus_map()
+        foreign_map = load_athleteforeignstatus_map()
         available_year_rows = fetch_all_rows("socadditionalvalues", select="PisteYear")
         year_options = sorted(
             {
@@ -1089,15 +1091,19 @@ def edit_athletes():
         injury_key = (first_name.lower().strip(), last_name.lower().strip(), str(selected_year))
         injured_default = injury_map.get(injury_key, False)
         injured_now = st.checkbox("Verletzt", value=injured_default, key=f"injury_flag_{athlete_id}")
-        if st.button("Verletzungsstatus speichern", key=f"save_injury_{athlete_id}"):
+        foreign_default = foreign_map.get(injury_key, False)
+        foreign_now = st.checkbox("Ausländer", value=foreign_default, key=f"foreign_flag_{athlete_id}")
+        if st.button("Verletzt/Ausländer speichern", key=f"save_injury_{athlete_id}"):
             save_athleteyearstatus(first_name, last_name, selected_year, injured_now)
-            st.success(f"Verletzungsstatus für {selected_year} gespeichert.")
+            save_athleteforeignstatus(first_name, last_name, selected_year, foreign_now)
+            st.success(f"Verletzungsstatus/Ausländerstatus für {selected_year} gespeichert.")
 
         athlete_status_rows = []
         for year in year_options:
             athlete_status_rows.append({
                 "PisteYear": year,
                 "injured": "yes" if injury_map.get((first_name.lower().strip(), last_name.lower().strip(), str(year)), False) else "no",
+                "Ausländer": "yes" if foreign_map.get((first_name.lower().strip(), last_name.lower().strip(), str(year)), False) else "no",
             })
         st.dataframe(pd.DataFrame(athlete_status_rows), use_container_width=True)
     else:
@@ -1432,6 +1438,59 @@ def save_athleteyearstatus(first_name, last_name, piste_year, injured):
             "last_name": last_name,
             "PisteYear": year_key,
             "quality": "injured",
+        }
+        if existing_id:
+            db.table_update("socadditionalvalues", payload, id=existing_id)
+        else:
+            db.table_insert("socadditionalvalues", payload)
+    else:
+        for row_id in existing_ids:
+            db.table_delete("socadditionalvalues", id=row_id)
+
+
+def load_athleteforeignstatus_map():
+    try:
+        rows = fetch_all_rows(
+            "socadditionalvalues",
+            select="first_name, last_name, PisteYear, quality",
+            toolenvironment="foreignflags",
+        )
+    except Exception:
+        return {}
+
+    status_map = {}
+    for row in rows or []:
+        key = (
+            _norm_str(row.get("first_name")),
+            _norm_str(row.get("last_name")),
+            _norm_str(_injury_status_year_from_key(row.get("PisteYear"))),
+        )
+        status_map[key] = _norm_str(row.get("quality")) in ("foreign", "auslaender", "ausländer", "1", "true", "yes", "y")
+    return status_map
+
+
+def save_athleteforeignstatus(first_name, last_name, piste_year, is_foreign):
+    year_key = _injury_status_year_key(piste_year)
+    existing_rows = fetch_all_rows(
+        "socadditionalvalues",
+        select="id, PisteYear",
+        first_name=first_name,
+        last_name=last_name,
+        toolenvironment="foreignflags",
+    )
+    existing_ids = [
+        row.get("id")
+        for row in existing_rows or []
+        if _norm_str(_injury_status_year_from_key(row.get("PisteYear"))) == _norm_str(year_key)
+    ]
+    existing_id = existing_ids[0] if existing_ids else None
+    if is_foreign:
+        payload = {
+            "toolenvironment": "foreignflags",
+            "first_name": first_name,
+            "last_name": last_name,
+            "PisteYear": year_key,
+            "quality": "foreign",
         }
         if existing_id:
             db.table_update("socadditionalvalues", payload, id=existing_id)
@@ -4337,6 +4396,7 @@ def soc_full_calculation():
         pisteyear = str(selected_year)
         pisteyear_int = int(selected_year)
         injured_map = load_athleteyearstatus_map()
+        foreign_map = load_athleteforeignstatus_map()
 
         athletes = db.table_select('athletes', 'id, first_name, last_name, birthdate, sex, vintage, bioage')
         athletes_lookup = {(a['first_name'].strip().lower(), a['last_name'].strip().lower()): a for a in athletes}
@@ -4391,6 +4451,7 @@ def soc_full_calculation():
 
             athlete_data_map[key]["injured"] = "yes" if injured_map.get(key, False) else "no"
             athlete_data_map[key]["injured"] = "yes" if injured_map.get((_norm_str(athlete['first_name']), _norm_str(athlete['last_name']), _norm_str(pisteyear)), False) else "no"
+            athlete_data_map[key]["foreign"] = "yes" if foreign_map.get((_norm_str(athlete['first_name']), _norm_str(athlete['last_name']), _norm_str(pisteyear)), False) else "no"
 
             bioage = athlete.get("bioage")
             bioage_map = {"q1": -1, "q2": -0.5, "q3": 0.5, "q4": 1}
@@ -4542,7 +4603,7 @@ def soc_full_calculation():
 
         # --- Alle berechneten Daten frisch einfügen ---
         for data in athlete_data_map.values():
-            db.table_insert("socadditionalvalues", {k: v for k, v in data.items() if k != "injured"})
+            db.table_insert("socadditionalvalues", {k: v for k, v in data.items() if k not in ("injured", "foreign")})
 
         # --- totalpoints berechnen und speichern ---
         fields = [
@@ -4627,6 +4688,19 @@ def soc_full_calculation():
             pisteminnational = str(row[0].get("pisteminnational", "")).lower()
             comp_points_nt = str(row[0].get("CompPointsNationalTeam", "")).lower()
             comp_points_regio = str(row[0].get("CompPointsRegionalTeam", "")).lower()
+            comp_points_nt_raw = comp_points_nt
+            is_foreign = str(athlete_data_map[key].get("foreign", "")).strip().lower() == "yes"
+
+            if is_foreign and comp_points_nt == "yes":
+                comp_points_nt = "no"
+                comp_points_regio = "yes"
+                db.table_update(
+                    "socadditionalvalues",
+                    {"CompPointsNationalTeam": "no", "CompPointsRegionalTeam": "yes"},
+                    first_name=data['first_name'],
+                    last_name=data['last_name'],
+                    PisteYear=data['PisteYear']
+                )
 
             if athlete_data_map[key].get("injured") == "yes":
                 talentcard = "noCard"
@@ -4637,6 +4711,8 @@ def soc_full_calculation():
                     last_name=data['last_name'],
                     PisteYear=data['PisteYear']
                 )
+            elif is_foreign and pisteminnational == "yes" and comp_points_nt_raw == "yes":
+                talentcard = "Regional"
             elif pisteminnational == "yes" and comp_points_nt == "yes":
                 talentcard = "National"
                 db.table_update(
