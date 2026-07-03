@@ -4740,12 +4740,15 @@ def show_full_piste_results_soc():
     # Daten laden
     soc_df = pd.DataFrame(fetch_all_rows("socadditionalvalues", select="*"))
     if not soc_df.empty and "toolenvironment" in soc_df.columns:
-        soc_df = soc_df[soc_df["toolenvironment"].fillna("").astype(str).str.lower() != "injuryflags"].copy()
+        soc_df = soc_df[
+            ~soc_df["toolenvironment"].fillna("").astype(str).str.lower().isin(["injuryflags", "foreignflags"])
+        ].copy()
     if soc_df.empty:
         st.info("Keine Daten in socadditionalvalues gefunden.")
         return
 
     injury_map = load_athleteyearstatus_map()
+    foreign_map = load_athleteforeignstatus_map()
 
     # Nur gewünschte Spalten anzeigen (inkl. CompPointsNationalTeam und talentcard)
     show_cols = [
@@ -4762,6 +4765,16 @@ def show_full_piste_results_soc():
     soc_df["injured"] = soc_df.apply(
         lambda row: "yes"
         if injury_map.get((
+            str(row.get("first_name") or "").strip().lower(),
+            str(row.get("last_name") or "").strip().lower(),
+            str(row.get("PisteYear") or "").strip(),
+        ), False)
+        else "no",
+        axis=1,
+    )
+    soc_df["Auslaender"] = soc_df.apply(
+        lambda row: "yes"
+        if foreign_map.get((
             str(row.get("first_name") or "").strip().lower(),
             str(row.get("last_name") or "").strip().lower(),
             str(row.get("PisteYear") or "").strip(),
@@ -4802,6 +4815,13 @@ def show_full_piste_results_soc():
             else (soc_df["talentcard"] == talentcard_filter if talentcard_filter != "Alle" else True)
         )
     ]
+
+    soc_front_cols = [
+        "first_name", "last_name", "Auslaender", "injured", "Category", "sex", "PisteYear",
+        "talentcard", "totalpoints"
+    ]
+    remaining_cols = [col for col in filtered.columns if col not in soc_front_cols]
+    filtered = filtered[[col for col in soc_front_cols if col in filtered.columns] + remaining_cols]
 
     st.dataframe(filtered)
     st.download_button(
@@ -4868,7 +4888,9 @@ def show_kaderzugehoerigkeiten():
 
     soc_df = pd.DataFrame(fetch_all_rows("socadditionalvalues", select="*"))
     if not soc_df.empty and "toolenvironment" in soc_df.columns:
-        soc_df = soc_df[soc_df["toolenvironment"].fillna("").astype(str).str.lower() != "injuryflags"].copy()
+        soc_df = soc_df[
+            ~soc_df["toolenvironment"].fillna("").astype(str).str.lower().isin(["injuryflags", "foreignflags"])
+        ].copy()
 
     comp_df = pd.DataFrame(fetch_all_rows("compresults", select="*"))
     athletes_df = pd.DataFrame(fetch_all_rows("athletes", select="first_name, last_name, category"))
@@ -4879,6 +4901,7 @@ def show_kaderzugehoerigkeiten():
         return
 
     injury_status_map = load_athleteyearstatus_map()
+    foreign_status_map = load_athleteforeignstatus_map()
 
     def _athlete_injured(first_name, last_name, piste_year):
         return injury_status_map.get(
@@ -4886,13 +4909,23 @@ def show_kaderzugehoerigkeiten():
             False,
         )
 
+    def _athlete_foreign(first_name, last_name, piste_year):
+        return foreign_status_map.get(
+            (_norm_str(first_name), _norm_str(last_name), _norm_str(piste_year)),
+            False,
+        )
+
     def _build_injured_table(df, year_value, category_col, kader_col=None):
         if df.empty:
-            return pd.DataFrame(columns=["first_name", "last_name", "sex", category_col, "PisteYear", "Verletzt"])
+            return pd.DataFrame(columns=["first_name", "last_name", "sex", category_col, "PisteYear", "Verletzt", "Auslaender"])
 
         injured_df = df.copy()
         injured_df["Verletzt"] = injured_df.apply(
             lambda row: _athlete_injured(row.get("first_name"), row.get("last_name"), year_value),
+            axis=1,
+        )
+        injured_df["Auslaender"] = injured_df.apply(
+            lambda row: "yes" if _athlete_foreign(row.get("first_name"), row.get("last_name"), year_value) else "no",
             axis=1,
         )
         injured_df = injured_df[injured_df["Verletzt"]].copy()
@@ -4902,7 +4935,7 @@ def show_kaderzugehoerigkeiten():
         select_cols = ["first_name", "last_name", "sex", category_col]
         if kader_col and kader_col in injured_df.columns:
             select_cols.append(kader_col)
-        select_cols.extend(["PisteYear", "Verletzt"])
+        select_cols.extend(["PisteYear", "Verletzt", "Auslaender"])
         select_cols = [col for col in select_cols if col in injured_df.columns]
         return injured_df[select_cols].drop_duplicates().sort_values(["last_name", "first_name"]).reset_index(drop=True)
 
@@ -4962,9 +4995,9 @@ def show_kaderzugehoerigkeiten():
     selected_year = st.selectbox("Jahr", years, index=default_idx, key="kaderzugehoerigkeit_year")
 
     # Jugendkader stammt aus SOC (Piste-basiert).
-    nat_youth = pd.DataFrame(columns=["first_name", "last_name", "sex", "Category", "PisteYear", "Totalpoints"])
-    reg_youth = pd.DataFrame(columns=["first_name", "last_name", "sex", "Category", "PisteYear", "Totalpoints"])
-    injured_youth = pd.DataFrame(columns=["first_name", "last_name", "sex", "Category", "Kader", "PisteYear", "Verletzt"])
+    nat_youth = pd.DataFrame(columns=["first_name", "last_name", "sex", "Category", "PisteYear", "Totalpoints", "Auslaender"])
+    reg_youth = pd.DataFrame(columns=["first_name", "last_name", "sex", "Category", "PisteYear", "Totalpoints", "Auslaender"])
+    injured_youth = pd.DataFrame(columns=["first_name", "last_name", "sex", "Category", "Kader", "PisteYear", "Verletzt", "Auslaender"])
     if not soc_df.empty:
         for col in ["first_name", "last_name", "sex", "Category", "PisteYear", "talentcard", "totalpoints"]:
             if col not in soc_df.columns:
@@ -4979,18 +5012,26 @@ def show_kaderzugehoerigkeiten():
         nat_youth = soc_year[soc_year["talentcard"].astype(str).str.strip().str.lower() == "national"][
             ["first_name", "last_name", "sex", "Category", "PisteYear", "Totalpoints"]
         ].drop_duplicates().sort_values(["last_name", "first_name"]).reset_index(drop=True)
+        nat_youth["Auslaender"] = nat_youth.apply(
+            lambda row: "yes" if _athlete_foreign(row.get("first_name"), row.get("last_name"), row.get("PisteYear")) else "no",
+            axis=1,
+        )
 
         reg_youth = soc_year[soc_year["talentcard"].astype(str).str.strip().str.lower() == "regional"][
             ["first_name", "last_name", "sex", "Category", "PisteYear", "Totalpoints"]
         ].drop_duplicates().sort_values(["last_name", "first_name"]).reset_index(drop=True)
+        reg_youth["Auslaender"] = reg_youth.apply(
+            lambda row: "yes" if _athlete_foreign(row.get("first_name"), row.get("last_name"), row.get("PisteYear")) else "no",
+            axis=1,
+        )
 
         youth_all = soc_year[["first_name", "last_name", "sex", "Category", "PisteYear", "talentcard"]].copy()
         youth_all = youth_all.rename(columns={"talentcard": "Kader"})
         injured_youth = _build_injured_table(youth_all, selected_year, "Category", kader_col="Kader")
 
     # Elite: nur Resultate mit EM% >= 90 im gewählten competitions.PisteYear.
-    nat_elite = pd.DataFrame(columns=["first_name", "last_name", "sex", "CategoryStart", "Wettkaempfe", "EM%", "Verletzt"])
-    injured_elite = pd.DataFrame(columns=["first_name", "last_name", "sex", "CategoryStart", "Wettkaempfe", "EM%", "Verletzt"])
+    nat_elite = pd.DataFrame(columns=["first_name", "last_name", "sex", "CategoryStart", "Wettkaempfe", "EM%", "Verletzt", "Auslaender"])
+    injured_elite = pd.DataFrame(columns=["first_name", "last_name", "sex", "CategoryStart", "Wettkaempfe", "EM%", "Verletzt", "Auslaender"])
     elite_detail_tables = {}
     elite_raw_count = 0
     elite_after_athlete_filter_count = 0
@@ -5073,6 +5114,7 @@ def show_kaderzugehoerigkeiten():
                 "EM%": round(float(percent_values.max()), 1) if not percent_values.empty else None,
                 "PisteYear": selected_year,
                 "Verletzt": True,
+                "Auslaender": "yes" if _athlete_foreign(first_row.get("first_name"), first_row.get("last_name"), selected_year) else "no",
                 "_athlete_group_key": athlete_key,
             })
         elite_injured_year_count = len(injured_summary_rows)
@@ -5109,16 +5151,33 @@ def show_kaderzugehoerigkeiten():
                 "EM%": round(float(percent_values.max()), 1) if not percent_values.empty else None,
                 "PisteYear": selected_year,
                 "Verletzt": _athlete_injured(first_row.get("first_name"), first_row.get("last_name"), selected_year),
+                "Auslaender": "yes" if _athlete_foreign(first_row.get("first_name"), first_row.get("last_name"), selected_year) else "no",
                 "_athlete_group_key": athlete_key,
             })
 
         if summary_rows:
             nat_elite = pd.DataFrame(summary_rows).sort_values(["last_name", "first_name"]).reset_index(drop=True)
             nat_elite = nat_elite.drop(columns=["_athlete_group_key"], errors="ignore")
+            elite_front_cols = ["first_name", "last_name", "Auslaender", "Verletzt", "CategoryStart", "Wettkaempfe", "EM%", "PisteYear", "sex"]
+            elite_remaining = [col for col in nat_elite.columns if col not in elite_front_cols]
+            nat_elite = nat_elite[[col for col in elite_front_cols if col in nat_elite.columns] + elite_remaining]
 
         if injured_summary_rows:
             injured_elite = pd.DataFrame(injured_summary_rows).sort_values(["last_name", "first_name"]).reset_index(drop=True)
             injured_elite = injured_elite.drop(columns=["_athlete_group_key"], errors="ignore")
+            injured_elite_front_cols = ["first_name", "last_name", "Auslaender", "Verletzt", "CategoryStart", "Wettkaempfe", "EM%", "PisteYear", "sex"]
+            injured_elite_remaining = [col for col in injured_elite.columns if col not in injured_elite_front_cols]
+            injured_elite = injured_elite[[col for col in injured_elite_front_cols if col in injured_elite.columns] + injured_elite_remaining]
+
+    youth_front_cols = ["first_name", "last_name", "Auslaender", "sex", "Category", "PisteYear", "Totalpoints"]
+    nat_youth_remaining = [col for col in nat_youth.columns if col not in youth_front_cols]
+    reg_youth_remaining = [col for col in reg_youth.columns if col not in youth_front_cols]
+    nat_youth = nat_youth[[col for col in youth_front_cols if col in nat_youth.columns] + nat_youth_remaining]
+    reg_youth = reg_youth[[col for col in youth_front_cols if col in reg_youth.columns] + reg_youth_remaining]
+
+    injured_youth_front_cols = ["first_name", "last_name", "Auslaender", "Verletzt", "sex", "Category", "Kader", "PisteYear"]
+    injured_youth_remaining = [col for col in injured_youth.columns if col not in injured_youth_front_cols]
+    injured_youth = injured_youth[[col for col in injured_youth_front_cols if col in injured_youth.columns] + injured_youth_remaining]
 
     st.caption("Jugend-Kader werden aus SOC (Piste) gelesen. Elite zeigt Resultate mit EM% >= 90 im gewählten competitions.PisteYear; Verletzt Elite zeigt verletzte Elite-Athlet:innen im gewählten Jahr (unabhängig vom EM%-Cutoff).")
     st.info(
