@@ -1072,9 +1072,10 @@ def edit_athletes():
 
         st.markdown("---")
         st.subheader("🩹 Verletzungsstatus pro Jahr")
-        st.caption("Neu: Hier kannst du pro Jahr sowohl Verletzt als auch Ausländer setzen.")
+        st.caption("Neu: Hier kannst du pro Jahr Verletzt, Ausländer und Verzicht/Rücktritt setzen.")
         injury_map = load_athleteyearstatus_map()
         foreign_map = load_athleteforeignstatus_map()
+        withdraw_map = load_athletewithdrawstatus_map()
         available_year_rows = fetch_all_rows("socadditionalvalues", select="PisteYear")
         year_options = sorted(
             {
@@ -1093,10 +1094,13 @@ def edit_athletes():
         injured_now = st.checkbox("Verletzt", value=injured_default, key=f"injury_flag_{athlete_id}")
         foreign_default = foreign_map.get(injury_key, False)
         foreign_now = st.checkbox("Ausländer", value=foreign_default, key=f"foreign_flag_{athlete_id}")
-        if st.button("Verletzt/Ausländer speichern", key=f"save_injury_{athlete_id}"):
+        withdraw_default = withdraw_map.get(injury_key, False)
+        withdraw_now = st.checkbox("Verzicht / Rücktritt", value=withdraw_default, key=f"withdraw_flag_{athlete_id}")
+        if st.button("Status speichern", key=f"save_injury_{athlete_id}"):
             save_athleteyearstatus(first_name, last_name, selected_year, injured_now)
             save_athleteforeignstatus(first_name, last_name, selected_year, foreign_now)
-            st.success(f"Verletzungsstatus/Ausländerstatus für {selected_year} gespeichert.")
+            save_athletewithdrawstatus(first_name, last_name, selected_year, withdraw_now)
+            st.success(f"Status für {selected_year} gespeichert.")
 
         athlete_status_rows = []
         for year in year_options:
@@ -1104,6 +1108,7 @@ def edit_athletes():
                 "PisteYear": year,
                 "injured": "yes" if injury_map.get((first_name.lower().strip(), last_name.lower().strip(), str(year)), False) else "no",
                 "Ausländer": "yes" if foreign_map.get((first_name.lower().strip(), last_name.lower().strip(), str(year)), False) else "no",
+                "Verzicht/Rücktritt": "yes" if withdraw_map.get((first_name.lower().strip(), last_name.lower().strip(), str(year)), False) else "no",
             })
         st.dataframe(pd.DataFrame(athlete_status_rows), use_container_width=True)
     else:
@@ -1491,6 +1496,68 @@ def save_athleteforeignstatus(first_name, last_name, piste_year, is_foreign):
             "last_name": last_name,
             "PisteYear": year_key,
             "quality": "foreign",
+        }
+        if existing_id:
+            db.table_update("socadditionalvalues", payload, id=existing_id)
+        else:
+            db.table_insert("socadditionalvalues", payload)
+    else:
+        for row_id in existing_ids:
+            db.table_delete("socadditionalvalues", id=row_id)
+
+
+def load_athletewithdrawstatus_map():
+    try:
+        rows = fetch_all_rows(
+            "socadditionalvalues",
+            select="first_name, last_name, PisteYear, quality",
+            toolenvironment="withdrawflags",
+        )
+    except Exception:
+        return {}
+
+    status_map = {}
+    for row in rows or []:
+        key = (
+            _norm_str(row.get("first_name")),
+            _norm_str(row.get("last_name")),
+            _norm_str(_injury_status_year_from_key(row.get("PisteYear"))),
+        )
+        status_map[key] = _norm_str(row.get("quality")) in (
+            "withdrawn",
+            "verzicht",
+            "ruecktritt",
+            "rücktritt",
+            "1",
+            "true",
+            "yes",
+            "y",
+        )
+    return status_map
+
+
+def save_athletewithdrawstatus(first_name, last_name, piste_year, is_withdrawn):
+    year_key = _injury_status_year_key(piste_year)
+    existing_rows = fetch_all_rows(
+        "socadditionalvalues",
+        select="id, PisteYear",
+        first_name=first_name,
+        last_name=last_name,
+        toolenvironment="withdrawflags",
+    )
+    existing_ids = [
+        row.get("id")
+        for row in existing_rows or []
+        if _norm_str(_injury_status_year_from_key(row.get("PisteYear"))) == _norm_str(year_key)
+    ]
+    existing_id = existing_ids[0] if existing_ids else None
+    if is_withdrawn:
+        payload = {
+            "toolenvironment": "withdrawflags",
+            "first_name": first_name,
+            "last_name": last_name,
+            "PisteYear": year_key,
+            "quality": "withdrawn",
         }
         if existing_id:
             db.table_update("socadditionalvalues", payload, id=existing_id)
@@ -1901,7 +1968,7 @@ def bewertung_wettkampf():
     selection_points = fetch_all_rows('selectionpoints')
     competitions = fetch_all_rows('competitions')
     agedives = fetch_all_rows('agedives')
-    athletes = fetch_all_rows('athletes', select='id, first_name, last_name, full_name, sex')
+    athletes = fetch_all_rows('athletes', select='id, first_name, last_name, full_name, sex, category')
     df_athletes = pd.DataFrame(athletes)
     df_agedives = pd.DataFrame(agedives)
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -1910,6 +1977,17 @@ def bewertung_wettkampf():
     athlete_sex_by_id = {}
     athlete_sex_by_name = {}
     athlete_sex_by_tokens = {}
+    athlete_category_by_id = {}
+    athlete_category_by_name = {}
+    athlete_category_by_tokens = {}
+
+    def _safe_category_value(val):
+        if val is None:
+            return None
+        text = str(val).strip()
+        if not text or text.lower() in ("nan", "none"):
+            return None
+        return text
     try:
         if not df_athletes.empty:
             if 'id' in df_athletes.columns and 'sex' in df_athletes.columns:
@@ -1918,6 +1996,12 @@ def bewertung_wettkampf():
                     for _, r in df_athletes.iterrows()
                     if r.get('id') is not None
                 }
+            if 'id' in df_athletes.columns and 'category' in df_athletes.columns:
+                athlete_category_by_id = {
+                    str(r['id']): _safe_category_value(r.get('category'))
+                    for _, r in df_athletes.iterrows()
+                    if r.get('id') is not None and _safe_category_value(r.get('category'))
+                }
             if all(c in df_athletes.columns for c in ['first_name', 'last_name', 'sex']):
                 for _, r in df_athletes.iterrows():
                     key = (_norm_str(r.get('first_name')), _norm_str(r.get('last_name')))
@@ -1925,9 +2009,15 @@ def bewertung_wettkampf():
                     if key != ("", "") and sex_val and key not in athlete_sex_by_name:
                         athlete_sex_by_name[key] = sex_val
 
+                    cat_val = _safe_category_value(r.get('category'))
+                    if key != ("", "") and cat_val and key not in athlete_category_by_name:
+                        athlete_category_by_name[key] = cat_val
+
                     tok = _name_tokens(r.get('first_name'), r.get('last_name'))
                     if tok != ("", "") and sex_val and tok not in athlete_sex_by_tokens:
                         athlete_sex_by_tokens[tok] = sex_val
+                    if tok != ("", "") and cat_val and tok not in athlete_category_by_tokens:
+                        athlete_category_by_tokens[tok] = cat_val
 
             # Also learn from full_name if present
             if 'full_name' in df_athletes.columns and 'sex' in df_athletes.columns:
@@ -1946,6 +2036,14 @@ def bewertung_wettkampf():
         athlete_sex_by_id = {}
         athlete_sex_by_name = {}
         athlete_sex_by_tokens = {}
+        athlete_category_by_id = {}
+        athlete_category_by_name = {}
+        athlete_category_by_tokens = {}
+
+    try:
+        foreign_status_map = load_athleteforeignstatus_map()
+    except Exception:
+        foreign_status_map = {}
 
     def _needs_sex_update(raw_val):
         return _norm_str(raw_val) in ("", "nan", "none")
@@ -1966,6 +2064,35 @@ def bewertung_wettkampf():
             return lookup
         tok_lookup = athlete_sex_by_tokens.get(_name_tokens(first, last))
         return tok_lookup
+
+    def resolve_category_for_compresult(result_row):
+        current = _safe_category_value(result_row.get('CategoryStart'))
+        # "foreign" is a flag, not an age category used for dives/selection lookups.
+        if current and _norm_str(current) not in ("foreign", "auslaender", "ausländer"):
+            return current
+
+        athlete_id = result_row.get('athlete_id')
+        if athlete_id not in (None, "", "nan"):
+            cat = athlete_category_by_id.get(str(athlete_id))
+            if cat:
+                return cat
+
+        first = _norm_str(result_row.get('first_name'))
+        last = _norm_str(result_row.get('last_name'))
+        cat = athlete_category_by_name.get((first, last))
+        if cat:
+            return cat
+
+        tok_cat = athlete_category_by_tokens.get(_name_tokens(first, last))
+        return tok_cat or current
+
+    def is_foreign_for_compresult(result_row, piste_year):
+        first = _norm_str(result_row.get('first_name'))
+        last = _norm_str(result_row.get('last_name'))
+        year_key = _norm_str(piste_year)
+        if not first or not last or not year_key:
+            return False
+        return bool(foreign_status_map.get((first, last, year_key), False))
 
     def safe_numeric(val):
         if val in ("", None):
@@ -2034,6 +2161,16 @@ def bewertung_wettkampf():
         for _, row in df_results.iterrows():
             comp_id = row["id"]
             sex = resolve_sex_for_compresult(row)
+            discipline = row["Discipline"]
+            points = row["Points"]
+            competition_name = row["Competition"]
+
+            comp_row = df_comp[df_comp["Name"] == competition_name]
+            comp_row = comp_row.iloc[0] if not comp_row.empty else {}
+            piste_year = comp_row.get("PisteYear")
+
+            category = resolve_category_for_compresult(row)
+
             # If sex was missing, persist it immediately
             if sex and _needs_sex_update(row.get('sex')):
                 try:
@@ -2041,10 +2178,6 @@ def bewertung_wettkampf():
                 except Exception:
                     pass
 
-            discipline = row["Discipline"]
-            category = row["CategoryStart"]
-            points = row["Points"]
-            competition_name = row["Competition"]
             national_threshold, regional_threshold = resolve_kader_thresholds(discipline, category, rules=kader_rules)
 
             dives = None
@@ -2069,10 +2202,6 @@ def bewertung_wettkampf():
             except Exception:
                 average_points = None
 
-            comp_row = df_comp[df_comp["Name"] == competition_name]
-            comp_row = comp_row.iloc[0] if not comp_row.empty else {}
-
-            piste_year = comp_row.get("PisteYear")
             comp_calendar_year = _extract_comp_calendar_year(comp_row, competition_name)
 
             relevant_selection = df_selection[
@@ -2159,6 +2288,13 @@ def bewertung_wettkampf():
             if regional_qual and not excluded_synchro and regional_pct is not None and regional_pct >= float(regional_threshold):
                 regionalteam = "yes"
 
+            # Business rule: foreign athletes cannot get National card.
+            # If they would reach National, map that to Regional=yes.
+            if is_foreign_for_compresult(row, piste_year):
+                if nationalteam == "yes":
+                    regionalteam = "yes"
+                nationalteam = "no"
+
             update_payload = {
                 "JEM": jem,
                 "JEM%": safe_numeric(jem_pct),
@@ -2171,6 +2307,8 @@ def bewertung_wettkampf():
                 "AveragePoints": average_points,
                 "timestamp": now_str
             }
+            if _norm_str(row.get("CategoryStart")) != _norm_str(category):
+                update_payload["CategoryStart"] = category
             db.table_update('compresults', update_payload, id=comp_id)
         st.success("Alle Wettkampfbewertungen wurden neu berechnet!")
 
@@ -2191,14 +2329,14 @@ def bewertung_wettkampf():
             comp_id = row["id"]
             sex = resolve_sex_for_compresult(row)
             discipline = row["Discipline"]
-            category = row["CategoryStart"]
             points = row["Points"]
             competition_name = row["Competition"]
-            national_threshold, regional_threshold = resolve_kader_thresholds(discipline, category, rules=kader_rules)
 
             comp_row = df_comp[df_comp["Name"] == competition_name]
             comp_row = comp_row.iloc[0] if not comp_row.empty else {}
             piste_year = comp_row.get("PisteYear")
+            category = resolve_category_for_compresult(row)
+            national_threshold, regional_threshold = resolve_kader_thresholds(discipline, category, rules=kader_rules)
             comp_calendar_year = _extract_comp_calendar_year(comp_row, competition_name)
             if str(piste_year).strip() != str(selected_pisteyear).strip():
                 continue
@@ -2316,6 +2454,13 @@ def bewertung_wettkampf():
             if regional_qual and not excluded_synchro and regional_pct is not None and regional_pct >= float(regional_threshold):
                 regionalteam = "yes"
 
+            # Business rule: foreign athletes cannot get National card.
+            # If they would reach National, map that to Regional=yes.
+            if is_foreign_for_compresult(row, piste_year):
+                if nationalteam == "yes":
+                    regionalteam = "yes"
+                nationalteam = "no"
+
             update_payload = {
                 "JEM": jem,
                 "JEM%": safe_numeric(jem_pct),
@@ -2328,6 +2473,8 @@ def bewertung_wettkampf():
                 "AveragePoints": average_points,
                 "timestamp": now_str
             }
+            if _norm_str(row.get("CategoryStart")) != _norm_str(category):
+                update_payload["CategoryStart"] = category
             db.table_update('compresults', update_payload, id=comp_id)
             updated_count += 1
 
@@ -4397,6 +4544,7 @@ def soc_full_calculation():
         pisteyear_int = int(selected_year)
         injured_map = load_athleteyearstatus_map()
         foreign_map = load_athleteforeignstatus_map()
+        withdraw_map = load_athletewithdrawstatus_map()
 
         athletes = db.table_select('athletes', 'id, first_name, last_name, birthdate, sex, vintage, bioage')
         athletes_lookup = {(a['first_name'].strip().lower(), a['last_name'].strip().lower()): a for a in athletes}
@@ -4425,7 +4573,7 @@ def soc_full_calculation():
         db.execute(
             "DELETE FROM [socadditionalvalues] "
             "WHERE CAST([PisteYear] AS NVARCHAR(10)) = CAST(%s AS NVARCHAR(10)) "
-            "AND ISNULL([toolenvironment], '') <> 'injuryflags'",
+            "AND ISNULL([toolenvironment], '') NOT IN ('injuryflags', 'foreignflags', 'withdrawflags')",
             [pisteyear],
         )
 
@@ -4452,6 +4600,7 @@ def soc_full_calculation():
             athlete_data_map[key]["injured"] = "yes" if injured_map.get(key, False) else "no"
             athlete_data_map[key]["injured"] = "yes" if injured_map.get((_norm_str(athlete['first_name']), _norm_str(athlete['last_name']), _norm_str(pisteyear)), False) else "no"
             athlete_data_map[key]["foreign"] = "yes" if foreign_map.get((_norm_str(athlete['first_name']), _norm_str(athlete['last_name']), _norm_str(pisteyear)), False) else "no"
+            athlete_data_map[key]["withdrawn"] = "yes" if withdraw_map.get((_norm_str(athlete['first_name']), _norm_str(athlete['last_name']), _norm_str(pisteyear)), False) else "no"
 
             bioage = athlete.get("bioage")
             bioage_map = {"q1": -1, "q2": -0.5, "q3": 0.5, "q4": 1}
@@ -4576,17 +4725,76 @@ def soc_full_calculation():
 
         competitions = db.table_select('competitions', 'Name, PisteYear', PisteYear=pisteyear)
         comp_names = set(c['Name'] for c in competitions)
-        compresults = fetch_all_rows('compresults', select='first_name, last_name, Competition, NationalTeam')
-        for key in athlete_data_map:
+        compresults = fetch_all_rows('compresults', select='first_name, last_name, Competition, sex, Discipline, CategoryStart, Points')
+        selectionpoints_rows = fetch_all_rows('selectionpoints', select='Competition, year, category, Discipline, sex, points')
+        df_selection_soc = pd.DataFrame(selectionpoints_rows)
+        kader_rules = load_kader_threshold_rules()
+
+        def _safe_float_soc(val):
+            try:
+                if val in (None, "", "nan"):
+                    return None
+                if isinstance(val, str):
+                    txt = val.strip().replace("%", "").replace(",", ".")
+                    if txt == "":
+                        return None
+                    return float(txt)
+                return float(val)
+            except Exception:
+                return None
+
+        for key, athlete_data in athlete_data_map.items():
             first_name, last_name, year = key
+            nt_yes = False
             relevant_results = [
                 r for r in compresults
-                if r['first_name'].strip().lower() == first_name.strip().lower()
-                and r['last_name'].strip().lower() == last_name.strip().lower()
+                if r.get('first_name', '').strip().lower() == first_name.strip().lower()
+                and r.get('last_name', '').strip().lower() == last_name.strip().lower()
                 and r.get('Competition') in comp_names
-                and str(r.get('NationalTeam') or '').lower() == 'yes'
             ]
-            athlete_data_map[key]["CompPointsNationalTeam"] = "yes" if relevant_results else "no"
+
+            for r in relevant_results:
+                if df_selection_soc.empty:
+                    break
+
+                sex_val = _norm_str(r.get('sex')) or _norm_str(athlete_data.get('sex'))
+                discipline_val = _norm_str(r.get('Discipline'))
+                category_val = _norm_str(r.get('CategoryStart')) or _norm_str(athlete_data.get('Category'))
+                points_val = _safe_float_soc(r.get('Points'))
+                if not sex_val or not discipline_val or not category_val or points_val is None:
+                    continue
+
+                sel = df_selection_soc[
+                    (df_selection_soc.get('sex').astype(str).str.strip().str.lower() == sex_val)
+                    & (df_selection_soc.get('Discipline').astype(str).str.strip().str.lower() == discipline_val)
+                    & (df_selection_soc.get('category').astype(str).str.strip().str.lower() == category_val)
+                ]
+                if sel.empty:
+                    continue
+
+                if 'year' in sel.columns:
+                    by_year = sel[sel['year'].astype(str).str.strip() == str(pisteyear).strip()]
+                    if not by_year.empty:
+                        sel = by_year
+
+                if 'Competition' not in sel.columns:
+                    continue
+                comp_col = sel['Competition'].astype(str).str.strip().str.lower()
+                jem_row = sel[comp_col == 'jem']
+                if jem_row.empty:
+                    continue
+
+                jem_limit = _safe_float_soc(jem_row.iloc[0].get('points'))
+                if not jem_limit:
+                    continue
+
+                national_threshold, _ = resolve_kader_thresholds(discipline_val, category_val, rules=kader_rules)
+                pct = (points_val / jem_limit) * 100.0
+                if pct >= float(national_threshold):
+                    nt_yes = True
+                    break
+
+            athlete_data_map[key]["CompPointsNationalTeam"] = "yes" if nt_yes else "no"
 
         compresults_regio = fetch_all_rows('compresults', select='first_name, last_name, Competition, RegionalTeam')
         for key in athlete_data_map:
@@ -4690,6 +4898,9 @@ def soc_full_calculation():
             comp_points_regio = str(row[0].get("CompPointsRegionalTeam", "")).lower()
             comp_points_nt_raw = comp_points_nt
             is_foreign = str(athlete_data_map[key].get("foreign", "")).strip().lower() == "yes"
+            is_withdrawn = str(athlete_data_map[key].get("withdrawn", "")).strip().lower() == "yes"
+            category_name = _norm_str(athlete_data_map[key].get("Category"))
+            is_youth_category = category_name in ["jugend a", "jugend b", "jugend c", "jugend d"]
 
             if is_foreign and comp_points_nt == "yes":
                 comp_points_nt = "no"
@@ -4702,7 +4913,16 @@ def soc_full_calculation():
                     PisteYear=data['PisteYear']
                 )
 
-            if athlete_data_map[key].get("injured") == "yes":
+            if is_withdrawn:
+                talentcard = "noCard"
+                db.table_update(
+                    "socadditionalvalues",
+                    {"CompPointsNationalTeam": "no", "CompPointsRegionalTeam": "no"},
+                    first_name=data['first_name'],
+                    last_name=data['last_name'],
+                    PisteYear=data['PisteYear']
+                )
+            elif athlete_data_map[key].get("injured") == "yes" and not is_youth_category:
                 talentcard = "noCard"
                 db.table_update(
                     "socadditionalvalues",
@@ -4772,7 +4992,7 @@ def show_full_piste_results_soc():
     soc_df = pd.DataFrame(fetch_all_rows("socadditionalvalues", select="*"))
     if not soc_df.empty and "toolenvironment" in soc_df.columns:
         soc_df = soc_df[
-            ~soc_df["toolenvironment"].fillna("").astype(str).str.lower().isin(["injuryflags", "foreignflags"])
+            ~soc_df["toolenvironment"].fillna("").astype(str).str.lower().isin(["injuryflags", "foreignflags", "withdrawflags"])
         ].copy()
     if soc_df.empty:
         st.info("Keine Daten in socadditionalvalues gefunden.")
@@ -4780,6 +5000,7 @@ def show_full_piste_results_soc():
 
     injury_map = load_athleteyearstatus_map()
     foreign_map = load_athleteforeignstatus_map()
+    withdraw_map = load_athletewithdrawstatus_map()
 
     # Nur gewünschte Spalten anzeigen (inkl. CompPointsNationalTeam und talentcard)
     show_cols = [
@@ -4813,6 +5034,16 @@ def show_full_piste_results_soc():
         else "no",
         axis=1,
     )
+    soc_df["VerzichtRuecktritt"] = soc_df.apply(
+        lambda row: "yes"
+        if withdraw_map.get((
+            str(row.get("first_name") or "").strip().lower(),
+            str(row.get("last_name") or "").strip().lower(),
+            str(row.get("PisteYear") or "").strip(),
+        ), False)
+        else "no",
+        axis=1,
+    )
     if "talentcard" in soc_df.columns:
         _foreign_mask = soc_df["Auslaender"].astype(str).str.strip().str.lower() == "yes"
         _national_mask = soc_df["talentcard"].astype(str).str.strip().str.lower() == "national"
@@ -4834,7 +5065,7 @@ def show_full_piste_results_soc():
     sex = st.selectbox("Geschlecht", ["Alle"] + sexes)
     categories = sorted(soc_df["Category"].dropna().unique())
     category = st.multiselect("Kategorie", categories, default=categories)
-    talentcard_values = ["Alle", "Verletzt"] + sorted([v for v in soc_df["talentcard"].dropna().unique() if v != ""])
+    talentcard_values = ["Alle"] + sorted([v for v in soc_df["talentcard"].dropna().unique() if v != ""])
     talentcard_filter = st.selectbox("Talentcard", list(dict.fromkeys(talentcard_values)), key="talentcard_filter_v2")
 
     # Anwenden der Filter
@@ -4844,15 +5075,11 @@ def show_full_piste_results_soc():
         (soc_df["last_name"].str.lower().str.strip() == last_name.lower().strip() if last_name != "Alle" else True) &
         soc_df["Category"].astype(str).isin([str(c) for c in category]) &
         (soc_df["sex"].astype(str) == str(sex) if sex != "Alle" else True) &
-        (
-            soc_df["injured"] == "yes"
-            if talentcard_filter == "Verletzt"
-            else (soc_df["talentcard"] == talentcard_filter if talentcard_filter != "Alle" else True)
-        )
+        (soc_df["talentcard"] == talentcard_filter if talentcard_filter != "Alle" else True)
     ]
 
     soc_front_cols = [
-        "first_name", "last_name", "Auslaender", "injured", "Category", "sex", "PisteYear",
+        "first_name", "last_name", "Auslaender", "VerzichtRuecktritt", "injured", "Category", "sex", "PisteYear",
         "talentcard", "totalpoints"
     ]
     remaining_cols = [col for col in filtered.columns if col not in soc_front_cols]
@@ -4900,13 +5127,10 @@ def show_full_piste_results_soc():
 
     # --- Grafik für Talentcard-Verteilung ---
     if not filtered.empty and "talentcard" in filtered.columns:
-        chart_labels = filtered.apply(
-            lambda row: "Verletzt" if str(row.get("injured", "")).strip().lower() == "yes" else row.get("talentcard"),
-            axis=1,
-        )
-        card_counts = chart_labels.value_counts().reindex(["Verletzt", "National", "Regional", "noCard"], fill_value=0)
+        chart_labels = filtered["talentcard"].astype(str)
+        card_counts = chart_labels.value_counts().reindex(["National", "Regional", "noCard"], fill_value=0)
         fig2, ax2 = plt.subplots(figsize=(5, 3))
-        bars = ax2.bar(card_counts.index, card_counts.values, color=["#9467bd", "#1f77b4", "#2ca02c", "#d62728"])
+        bars = ax2.bar(card_counts.index, card_counts.values, color=["#1f77b4", "#2ca02c", "#d62728"])
         ax2.set_ylabel("Anzahl Athleten")
         ax2.set_title("Verteilung Talentcard")
         for bar in bars:
@@ -4924,7 +5148,7 @@ def show_kaderzugehoerigkeiten():
     soc_df = pd.DataFrame(fetch_all_rows("socadditionalvalues", select="*"))
     if not soc_df.empty and "toolenvironment" in soc_df.columns:
         soc_df = soc_df[
-            ~soc_df["toolenvironment"].fillna("").astype(str).str.lower().isin(["injuryflags", "foreignflags"])
+            ~soc_df["toolenvironment"].fillna("").astype(str).str.lower().isin(["injuryflags", "foreignflags", "withdrawflags"])
         ].copy()
 
     comp_df = pd.DataFrame(fetch_all_rows("compresults", select="*"))
@@ -4937,6 +5161,7 @@ def show_kaderzugehoerigkeiten():
 
     injury_status_map = load_athleteyearstatus_map()
     foreign_status_map = load_athleteforeignstatus_map()
+    withdraw_status_map = load_athletewithdrawstatus_map()
     foreign_any_set = {
         (first_name, last_name)
         for (first_name, last_name, _year), is_foreign in (foreign_status_map or {}).items()
@@ -4957,6 +5182,12 @@ def show_kaderzugehoerigkeiten():
 
     def _athlete_foreign_any_year(first_name, last_name):
         return (_norm_str(first_name), _norm_str(last_name)) in foreign_any_set
+
+    def _athlete_withdrawn(first_name, last_name, piste_year):
+        return withdraw_status_map.get(
+            (_norm_str(first_name), _norm_str(last_name), _norm_str(piste_year)),
+            False,
+        )
 
     def _build_injured_table(df, year_value, category_col, kader_col=None):
         if df.empty:
@@ -5060,11 +5291,23 @@ def show_kaderzugehoerigkeiten():
             (soc_year["talentcard"].astype(str).str.strip().str.lower() == "national")
             & (~soc_year["_is_foreign"])
         ].copy()
+        youth_national = youth_national[
+            ~youth_national.apply(
+                lambda row: _athlete_withdrawn(row.get("first_name"), row.get("last_name"), row.get("PisteYear")),
+                axis=1,
+            )
+        ].copy()
         youth_regional = soc_year[
             (soc_year["talentcard"].astype(str).str.strip().str.lower() == "regional")
             | (
                 (soc_year["talentcard"].astype(str).str.strip().str.lower() == "national")
                 & (soc_year["_is_foreign"])
+            )
+        ].copy()
+        youth_regional = youth_regional[
+            ~youth_regional.apply(
+                lambda row: _athlete_withdrawn(row.get("first_name"), row.get("last_name"), row.get("PisteYear")),
+                axis=1,
             )
         ].copy()
 
@@ -5173,6 +5416,8 @@ def show_kaderzugehoerigkeiten():
             is_foreign_injured_elite = _athlete_foreign(first_row.get("first_name"), first_row.get("last_name"), selected_year) or _athlete_foreign_any_year(first_row.get("first_name"), first_row.get("last_name"))
             if is_foreign_injured_elite:
                 continue
+            if _athlete_withdrawn(first_row.get("first_name"), first_row.get("last_name"), selected_year):
+                continue
             if not _athlete_injured(first_row.get("first_name"), first_row.get("last_name"), selected_year):
                 continue
             athlete_rows = athlete_rows.sort_values(["EM%", "Competition", "Discipline"], ascending=[False, True, True])
@@ -5217,6 +5462,8 @@ def show_kaderzugehoerigkeiten():
             first_row = athlete_rows.iloc[0]
             is_foreign_elite = _athlete_foreign(first_row.get("first_name"), first_row.get("last_name"), selected_year) or _athlete_foreign_any_year(first_row.get("first_name"), first_row.get("last_name"))
             if is_foreign_elite:
+                continue
+            if _athlete_withdrawn(first_row.get("first_name"), first_row.get("last_name"), selected_year):
                 continue
             summary_rows.append({
                 "first_name": first_row.get("first_name"),
@@ -5892,6 +6139,62 @@ def referenztabellen_anzeigen():
                     return None
             return str(v)
 
+        def _candidate_id_values(v):
+            """Build tolerant ID candidates to survive Streamlit/Pandas type coercion."""
+            if v is None:
+                return []
+
+            raw = str(v).strip()
+            if not raw:
+                return []
+
+            candidates = []
+
+            def _add(val):
+                if val is None:
+                    return
+                txt = str(val).strip()
+                if not txt:
+                    return
+                if txt not in candidates:
+                    candidates.append(txt)
+
+            _add(raw)
+
+            # Numeric IDs may come back as "11.0" from DataFrame editors.
+            try:
+                as_int = int(float(raw))
+                _add(as_int)
+            except Exception:
+                pass
+
+            return candidates
+
+        def _delete_by_id(raw_id):
+            if int_id:
+                db.table_delete(table_name, id=int(float(str(raw_id))))
+                return
+
+            db.execute(
+                f"DELETE FROM [{table_name}] WHERE CONVERT(NVARCHAR(64), [id]) = %s",
+                [str(raw_id).strip()],
+            )
+
+        def _update_by_id(payload, raw_id):
+            if not payload:
+                return
+
+            if int_id:
+                db.table_update(table_name, payload, id=int(float(str(raw_id))))
+                return
+
+            set_clause = ", ".join(f"[{k}] = %s" for k in payload.keys())
+            params = list(payload.values()) + [str(raw_id).strip()]
+            db.execute(
+                f"UPDATE [{table_name}] SET {set_clause} WHERE CONVERT(NVARCHAR(64), [id]) = %s",
+                params,
+            )
+
         for col in columns:
             if col not in df.columns:
                 df[col] = None
@@ -5909,22 +6212,73 @@ def referenztabellen_anzeigen():
         disabled = disabled_cols or (["id"] if "id" in columns else [])
         hidden = set(hidden_cols or [])
         column_config = {col: None for col in hidden if col in editable.columns}
-        edited = st.data_editor(
-            editable,
-            hide_index=True,
-            num_rows="dynamic",
-            disabled=disabled,
-            column_config=column_config,
-            key=f"{key_prefix}_editor",
-        )
+        with st.form(key=f"{key_prefix}_form", clear_on_submit=False):
+            edited = st.data_editor(
+                editable,
+                hide_index=True,
+                num_rows="dynamic",
+                disabled=disabled,
+                column_config=column_config,
+                key=f"{key_prefix}_editor",
+            )
+            save_clicked = st.form_submit_button(f"💾 {title} speichern")
 
-        if st.button(f"💾 {title} speichern", key=f"{key_prefix}_save"):
+        if save_clicked:
             if "id" not in columns:
                 st.error("Diese Tabelle kann nicht gespeichert werden (id-Spalte fehlt).")
                 return
 
+            def _resolve_existing_id(raw_id):
+                """Return an ID representation that actually exists in DB for this table."""
+                for candidate in _candidate_id_values(raw_id):
+                    try:
+                        found = db.table_select(table_name, "id", id=candidate)
+                        if found:
+                            return candidate
+                    except Exception:
+                        continue
+                return None
+
             orig = editable.copy()
             new = edited.copy()
+
+            # Some Streamlit versions can return a stale edited DataFrame in edge cases.
+            # Apply widget delta state explicitly so we never miss pending cell edits.
+            editor_state = st.session_state.get(f"{key_prefix}_editor")
+            if isinstance(editor_state, dict):
+                edited_rows = editor_state.get("edited_rows", {}) or {}
+                added_rows = editor_state.get("added_rows", []) or []
+                deleted_rows = editor_state.get("deleted_rows", []) or []
+
+                for row_idx, changes in edited_rows.items():
+                    try:
+                        i = int(row_idx)
+                    except Exception:
+                        continue
+                    if i < 0 or i >= len(new):
+                        continue
+                    if isinstance(changes, dict):
+                        for col_name, val in changes.items():
+                            new.at[i, str(col_name)] = val
+
+                if isinstance(added_rows, list) and added_rows:
+                    add_df = pd.DataFrame(added_rows)
+                    if not add_df.empty:
+                        for col in new.columns:
+                            if col not in add_df.columns:
+                                add_df[col] = None
+                        add_df = add_df[new.columns]
+                        new = pd.concat([new, add_df], ignore_index=True)
+
+                if isinstance(deleted_rows, list) and deleted_rows:
+                    drop_idx = []
+                    for idx in deleted_rows:
+                        try:
+                            drop_idx.append(int(idx))
+                        except Exception:
+                            pass
+                    if drop_idx:
+                        new = new.drop(index=[i for i in drop_idx if 0 <= i < len(new)], errors="ignore").reset_index(drop=True)
 
             # Streamlit may return numeric-looking column labels as non-string types.
             # Normalize labels to strings so columns like "8" or "quality8" are saved reliably.
@@ -5946,7 +6300,11 @@ def referenztabellen_anzeigen():
             new_ids = {v for v in new["id"].tolist() if v}
 
             for del_id in sorted(orig_ids - new_ids):
-                db.table_delete(table_name, id=int(del_id) if int_id else del_id)
+                resolved_id = _resolve_existing_id(del_id)
+                if resolved_id is not None:
+                    _delete_by_id(resolved_id)
+                else:
+                    _delete_by_id(del_id)
 
             if int_id:
                 int_existing = []
@@ -5987,10 +6345,12 @@ def referenztabellen_anzeigen():
                     else:
                         db.table_insert(table_name, payload)
                 else:
-                    db.table_update(table_name, payload, id=int(row_id) if int_id else row_id)
+                    resolved_id = _resolve_existing_id(row_id)
+                    target_id = resolved_id if resolved_id is not None else (int(row_id) if int_id else row_id)
+                    _update_by_id(payload, target_id)
 
                     if table_name == "competitions":
-                        old_name = orig_name_by_id.get(str(row_id), "")
+                        old_name = orig_name_by_id.get(str(target_id), "")
                         new_name = str(_norm(row.get("Name")) or "").strip()
                         if old_name and new_name and old_name.lower() != new_name.lower():
                             cascade_counts = cascade_competition_rename(old_name, new_name)
@@ -6005,6 +6365,11 @@ def referenztabellen_anzeigen():
                 )
             else:
                 st.success(f"{title} gespeichert.")
+            # Ensure next render pulls fresh DB data instead of stale editor widget state.
+            try:
+                del st.session_state[f"{key_prefix}_editor"]
+            except Exception:
+                pass
             st.rerun()
 
     def _add_discipline_name(df):
