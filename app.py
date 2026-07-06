@@ -4732,6 +4732,37 @@ def soc_full_calculation():
                 last_name=data['last_name'],
                 PisteYear=data['PisteYear'])
 
+        # Safety guard: foreign athletes must never remain National after SOC full calculation.
+        foreign_rows = fetch_all_rows(
+            "socadditionalvalues",
+            select="first_name, last_name",
+            toolenvironment="foreignflags",
+        )
+        foreign_any_names = {
+            (_norm_str(fr.get("first_name")), _norm_str(fr.get("last_name")))
+            for fr in (foreign_rows or [])
+        }
+        for data in athlete_data_map.values():
+            if (_norm_str(data.get("first_name")), _norm_str(data.get("last_name"))) not in foreign_any_names:
+                continue
+            base_rows = db.table_select(
+                "socadditionalvalues",
+                "talentcard",
+                first_name=data.get("first_name"),
+                last_name=data.get("last_name"),
+                PisteYear=data.get("PisteYear"),
+            )
+            if not base_rows:
+                continue
+            if str(base_rows[0].get("talentcard", "")).strip().lower() == "national":
+                db.table_update(
+                    "socadditionalvalues",
+                    {"talentcard": "Regional", "CompPointsNationalTeam": "no", "CompPointsRegionalTeam": "yes"},
+                    first_name=data.get("first_name"),
+                    last_name=data.get("last_name"),
+                    PisteYear=data.get("PisteYear"),
+                )
+
         st.success(f"Berechnung abgeschlossen und alle Einträge für {selected_year} aktualisiert.")
 
 def show_full_piste_results_soc():
@@ -5813,6 +5844,29 @@ def referenztabellen_anzeigen():
             return s if s else None
         return v
 
+    def _parse_numeric_for_column(col_name, value):
+        """Parse numeric text safely for ref tables (supports comma decimals)."""
+        normalized = _norm(value)
+        if normalized is None:
+            return None
+
+        col = str(col_name).strip()
+        numeric_ref_cols = {str(i) for i in range(8, 20)} | {f"quality{i}" for i in range(8, 20)}
+        if col not in numeric_ref_cols:
+            return normalized
+
+        if isinstance(normalized, str):
+            text = normalized.replace(",", ".")
+            try:
+                return float(text)
+            except Exception:
+                return normalized
+
+        try:
+            return float(normalized)
+        except Exception:
+            return normalized
+
     def _render_inline_table(title, table_name, columns, key_prefix, filters=None, int_id=False, sort_by=None, persist_columns=None, disabled_cols=None, preprocess_fn=None, hidden_cols=None):
         st.subheader(title)
         rows = fetch_all_rows(table_name, select="*", **(filters or {}))
@@ -5872,6 +5926,11 @@ def referenztabellen_anzeigen():
             orig = editable.copy()
             new = edited.copy()
 
+            # Streamlit may return numeric-looking column labels as non-string types.
+            # Normalize labels to strings so columns like "8" or "quality8" are saved reliably.
+            orig.columns = [str(c) for c in orig.columns]
+            new.columns = [str(c) for c in new.columns]
+
             orig["id"] = orig["id"].apply(_normalize_id_value)
             new["id"] = new["id"].apply(_normalize_id_value)
 
@@ -5903,7 +5962,15 @@ def referenztabellen_anzeigen():
 
             for _, row in new.iterrows():
                 row_id = _normalize_id_value(row.get("id"))
-                payload = {c: _norm(row.get(c)) for c in persist_cols if c != "id"}
+                payload = {}
+                for c in persist_cols:
+                    if c == "id":
+                        continue
+                    raw_val = row.get(str(c))
+                    norm_val = _norm(raw_val)
+                    if table_name == "pisterefcomppoints":
+                        norm_val = _parse_numeric_for_column(c, norm_val)
+                    payload[str(c)] = norm_val
                 payload = {k: v for k, v in payload.items() if v is not None}
 
                 if not payload:

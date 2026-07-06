@@ -4732,6 +4732,37 @@ def soc_full_calculation():
                 last_name=data['last_name'],
                 PisteYear=data['PisteYear'])
 
+        # Safety guard: foreign athletes must never remain National after SOC full calculation.
+        foreign_rows = fetch_all_rows(
+            "socadditionalvalues",
+            select="first_name, last_name",
+            toolenvironment="foreignflags",
+        )
+        foreign_any_names = {
+            (_norm_str(fr.get("first_name")), _norm_str(fr.get("last_name")))
+            for fr in (foreign_rows or [])
+        }
+        for data in athlete_data_map.values():
+            if (_norm_str(data.get("first_name")), _norm_str(data.get("last_name"))) not in foreign_any_names:
+                continue
+            base_rows = db.table_select(
+                "socadditionalvalues",
+                "talentcard",
+                first_name=data.get("first_name"),
+                last_name=data.get("last_name"),
+                PisteYear=data.get("PisteYear"),
+            )
+            if not base_rows:
+                continue
+            if str(base_rows[0].get("talentcard", "")).strip().lower() == "national":
+                db.table_update(
+                    "socadditionalvalues",
+                    {"talentcard": "Regional", "CompPointsNationalTeam": "no", "CompPointsRegionalTeam": "yes"},
+                    first_name=data.get("first_name"),
+                    last_name=data.get("last_name"),
+                    PisteYear=data.get("PisteYear"),
+                )
+
         st.success(f"Berechnung abgeschlossen und alle Einträge für {selected_year} aktualisiert.")
 
 def show_full_piste_results_soc():
