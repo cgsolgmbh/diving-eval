@@ -23,6 +23,15 @@ _LAST_CANDIDATES = None
 _LOGGER = logging.getLogger(__name__)
 
 
+def _optional_drivers_enabled():
+    """Optional DB drivers (pyodbc/pytds) are disabled by default for runtime stability.
+
+    Enable only with DB_ENABLE_OPTIONAL_DRIVERS=1/true/yes/on.
+    """
+    flag = str(os.environ.get("DB_ENABLE_OPTIONAL_DRIVERS", "")).strip().lower()
+    return flag in {"1", "true", "yes", "on"}
+
+
 def _normalize_sql_param(value):
     """Convert non-SQL-safe Python values (like NaN) to DB-safe values."""
     if value is None:
@@ -324,6 +333,8 @@ def _open_conn_pytds():
 def _refresh_optional_drivers():
     """Try loading optional drivers again in case they became available at runtime."""
     global pyodbc, pytds
+    if not _optional_drivers_enabled():
+        return
     try:
         for path in _iter_extra_site_paths():
             if path not in sys.path:
@@ -354,12 +365,14 @@ def _open_conn():
 
     for attempt in range(1, max_attempts + 1):
         _refresh_optional_drivers()
-        startup_candidates = []
-        if pyodbc is not None:
-            startup_candidates.append("pyodbc")
-        if pytds is not None:
-            startup_candidates.append("pytds")
-        startup_candidates.append("pymssql")
+        startup_candidates = ["pymssql"]
+        if _optional_drivers_enabled():
+            startup_candidates = []
+            if pyodbc is not None:
+                startup_candidates.append("pyodbc")
+            if pytds is not None:
+                startup_candidates.append("pytds")
+            startup_candidates.append("pymssql")
 
         if _DB_DRIVER is None:
             candidates = list(startup_candidates)
