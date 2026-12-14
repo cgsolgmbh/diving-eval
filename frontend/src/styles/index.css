@@ -1,0 +1,16 @@
+/**
+ * Global CSS - Tailwind setup
+ */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Custom styles if needed */
+body {
+  @apply bg-gray-50;
+}
+
+button:disabled {
+  @apply cursor-not-allowed;
+}
