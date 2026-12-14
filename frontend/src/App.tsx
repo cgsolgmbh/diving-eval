@@ -8,6 +8,11 @@ import { AuthProvider } from './context/AuthContext';
 import { ProtectedRoute } from './components/Auth/ProtectedRoute';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { AthletesPage } from './pages/AthletesPage';
+import { PisteResultsPage } from './pages/PisteResultsPage';
+import { CompetitionsPage } from './pages/CompetitionsPage';
+import { JudgesPage } from './pages/JudgesPage';
+import { AdminPage } from './pages/AdminPage';
 import './styles/index.css';
 
 function App() {
@@ -22,6 +27,51 @@ function App() {
             element={
               <ProtectedRoute>
                 <DashboardPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/athletes"
+            element={
+              <ProtectedRoute>
+                <AthletesPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/piste/results"
+            element={
+              <ProtectedRoute>
+                <PisteResultsPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/competitions"
+            element={
+              <ProtectedRoute>
+                <CompetitionsPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/judges"
+            element={
+              <ProtectedRoute allowedRoles={['admin', 'federation', 'club']}>
+                <JudgesPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/settings"
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <AdminPage />
               </ProtectedRoute>
             }
           />
