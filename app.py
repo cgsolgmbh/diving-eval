@@ -667,6 +667,10 @@ def _resolve_jugend_c_reference_row(*, sex, discipline, category_start, athlete_
 
     return pd.DataFrame([{"points": ref_limit}])
 
+def _competition_qualifies(competition, qualification):
+    value = competition.get(qualification)
+    return bool(pd.notna(value) and value == 1)
+
 def compute_compresult_team_flags(
     *,
     competition_name,
@@ -780,11 +784,11 @@ def compute_compresult_team_flags(
     _, _, jem_nt = get_status(national_ref_row, jem_qual, points_val)
     _, _, em_nt = get_status(em_row, em_qual, points_val)
     _, _, wm_nt = get_status(wm_row, wm_qual, points_val)
-    nationalteam = "yes" if "yes" in [jem_nt, em_nt, wm_nt] else "no"
+    nationalteam = "yes" if _competition_qualifies(comp_row, "qual-National") and "yes" in [jem_nt, em_nt, wm_nt] else "no"
 
     # RegionalTeam is derived from a reference value (usually "Regional"; if not present, fall back to JEM)
     regionalteam = "no"
-    regional_qual = bool(comp_row.get("qual-Regional", False))
+    regional_qual = _competition_qualifies(comp_row, "qual-Regional")
     # Be tolerant: some datasets use different labels (e.g. "Regional-Kader", "Regional Team", etc.)
     is_regional = comp_col.isin(["regional", "regionalteam", "regional team", "regio"]) | comp_col.str.contains("reg", na=False)
     regional_row = relevant_selection[is_regional]
@@ -2333,7 +2337,7 @@ def bewertung_wettkampf():
             jem_qual = bool(comp_row.get("qual-JEM", False))
             em_qual = bool(comp_row.get("qual-EM", False))
             wm_qual = bool(comp_row.get("qual-WM", False))
-            regional_qual = bool(comp_row.get("qual-Regional", False))
+            regional_qual = _competition_qualifies(comp_row, "qual-Regional")
 
             excluded_synchro = (
                 str(category).strip().lower() in ["jugend c", "jugend d"] and
@@ -2374,7 +2378,7 @@ def bewertung_wettkampf():
             jem_qual = bool(comp_row.get("qual-JEM", False))
             em_qual = bool(comp_row.get("qual-EM", False))
             wm_qual = bool(comp_row.get("qual-WM", False))
-            regional_qual = bool(comp_row.get("qual-Regional", False))
+            regional_qual = _competition_qualifies(comp_row, "qual-Regional")
 
             try:
                 points_float = float(points)
@@ -2387,7 +2391,7 @@ def bewertung_wettkampf():
             jem, jem_pct, jem_nt = get_status(national_ref_row, jem_qual, points_float, national_threshold)
             em, em_pct, em_nt = get_status(em_row, em_qual, points_float, national_threshold)
             wm, wm_pct, wm_nt = get_status(wm_row, wm_qual, points_float, national_threshold)
-            nationalteam = "yes" if "yes" in [jem_nt, em_nt, wm_nt] else "no"
+            nationalteam = "yes" if _competition_qualifies(comp_row, "qual-National") and "yes" in [jem_nt, em_nt, wm_nt] else "no"
 
             # RegionalTeam-Berechnung
             regional_pct = None
@@ -2412,7 +2416,7 @@ def bewertung_wettkampf():
             # Business rule: foreign athletes cannot get National card.
             # If they would reach National, downgrade them to Regional.
             if is_foreign_for_compresult(row, piste_year):
-                if nationalteam == "yes":
+                if nationalteam == "yes" and regional_qual and not excluded_synchro:
                     regionalteam = "yes"
                 nationalteam = "no"
 
@@ -2504,7 +2508,7 @@ def bewertung_wettkampf():
             jem_qual = bool(comp_row.get("qual-JEM", False))
             em_qual = bool(comp_row.get("qual-EM", False))
             wm_qual = bool(comp_row.get("qual-WM", False))
-            regional_qual = bool(comp_row.get("qual-Regional", False))
+            regional_qual = _competition_qualifies(comp_row, "qual-Regional")
 
             excluded_synchro = (
                 str(category).strip().lower() in ["jugend c", "jugend d"] and
@@ -2566,7 +2570,7 @@ def bewertung_wettkampf():
             jem, jem_pct, jem_nt = get_status(national_ref_row, jem_qual, points_float, national_threshold)
             em, em_pct, em_nt = get_status(em_row, em_qual, points_float, national_threshold)
             wm, wm_pct, wm_nt = get_status(wm_row, wm_qual, points_float, national_threshold)
-            nationalteam = "yes" if "yes" in [jem_nt, em_nt, wm_nt] else "no"
+            nationalteam = "yes" if _competition_qualifies(comp_row, "qual-National") and "yes" in [jem_nt, em_nt, wm_nt] else "no"
 
             # RegionalTeam-Berechnung
             regional_pct = None
@@ -2587,7 +2591,7 @@ def bewertung_wettkampf():
             # Business rule: foreign athletes cannot get National card.
             # If they would reach National, downgrade them to Regional.
             if is_foreign_for_compresult(row, piste_year):
-                if nationalteam == "yes":
+                if nationalteam == "yes" and regional_qual and not excluded_synchro:
                     regionalteam = "yes"
                 nationalteam = "no"
 
@@ -2708,13 +2712,13 @@ def bewertung_wettkampf():
             jem_qual = bool(comp_row.get("qual-JEM", False))
             em_qual = bool(comp_row.get("qual-EM", False))
             wm_qual = bool(comp_row.get("qual-WM", False))
-            regional_qual = bool(comp_row.get("qual-Regional", False))
+            regional_qual = _competition_qualifies(comp_row, "qual-Regional")
 
             jem, jem_pct, jem_nt = get_status(national_ref_row, jem_qual, points, national_threshold)
             em, em_pct, em_nt = get_status(em_row, em_qual, points, national_threshold)
             wm, wm_pct, wm_nt = get_status(wm_row, wm_qual, points, national_threshold)
 
-            nationalteam = "yes" if "yes" in [jem_nt, em_nt, wm_nt] else "no"
+            nationalteam = "yes" if _competition_qualifies(comp_row, "qual-National") and "yes" in [jem_nt, em_nt, wm_nt] else "no"
 
             # RegionalTeam-Berechnung
             regional_pct = None
@@ -3018,7 +3022,7 @@ def manage_compresults_entry():
     # --- Athleten und Wettkämpfe laden ---
     athletes = fetch_all_rows('athletes', select='id, first_name, last_name, sex, vintage')
 
-    competitions = fetch_all_rows('competitions', select='Name, Date, PisteYear, [qual-Regional], [qual-JEM], [qual-EM], [qual-WM]')
+    competitions = fetch_all_rows('competitions', select='Name, Date, PisteYear, [qual-Regional], [qual-National], [qual-JEM], [qual-EM], [qual-WM]')
     competition_names = [c['Name'] for c in competitions]
     selected_competition = st.selectbox("Wettkampf", competition_names)
 
@@ -3551,7 +3555,7 @@ def manage_compresults_correction():
     st.markdown("---")
 
     if st.button("💾 Korrektur speichern"):
-        competitions_data = fetch_all_rows('competitions', select='Name, Date, PisteYear, [qual-Regional], [qual-JEM], [qual-EM], [qual-WM]')
+        competitions_data = fetch_all_rows('competitions', select='Name, Date, PisteYear, [qual-Regional], [qual-National], [qual-JEM], [qual-EM], [qual-WM]')
         selectionpoints_data = fetch_all_rows('selectionpoints')
         competitions_df = pd.DataFrame(competitions_data)
         selectionpoints_df = pd.DataFrame(selectionpoints_data)
@@ -3882,8 +3886,7 @@ def piste_refpoint_wettkampf_analyse():
 
             # --- RegionalTeam ---
             discipline_lower = discipline.strip().lower()
-            val = comp_row.get("qual-Regional", False)
-            regional_qual = bool(val)
+            regional_qual = _competition_qualifies(comp_row, "qual-Regional")
             excluded_synchro_regio = (
                 category in ["jugend c", "jugend d"] and
                 discipline_lower in ["1m synchro", "3m synchro", "platform synchro"]
@@ -3895,8 +3898,7 @@ def piste_refpoint_wettkampf_analyse():
             updates[-1]["RegionalTeam"] = regionalteam
 
             # --- NationalTeam ---
-            val_nat = comp_row.get("qual-National", False)
-            national_qual = bool(val_nat)
+            national_qual = _competition_qualifies(comp_row, "qual-National")
             excluded_synchro_nat = (
                 category in ["jugend c", "jugend d"] and
                 discipline_lower in ["3m synchro", "turm synchro"]
