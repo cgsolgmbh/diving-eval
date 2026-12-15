@@ -38,12 +38,23 @@ export const CompetitionsPage: React.FC = () => {
   const pisteYears = Array.from(new Set(competitions.map(c => c.pisteyear))).sort((a, b) => b - a);
 
   const filteredComps = useMemo(() => {
-    return competitions.filter(comp => {
+    let filtered = competitions.filter(comp => {
       const yearMatch = !selectedYear || comp.pisteyear === selectedYear;
       const searchMatch = comp.name.toLowerCase().includes(searchTerm.toLowerCase());
       return yearMatch && searchMatch;
     });
-  }, [selectedYear, searchTerm, competitions]);
+
+    // If Top3 filter is active, only show competitions that have at least 1 top3 result
+    if (showOnlyTop3) {
+      const top3CompIds = new Set<number>();
+      displayResults.forEach(r => {
+        top3CompIds.add(r.competition_id);
+      });
+      filtered = filtered.filter(comp => top3CompIds.has(comp.id));
+    }
+
+    return filtered;
+  }, [selectedYear, searchTerm, competitions, showOnlyTop3, displayResults]);
 
   const getTop3PerAthlete = (athleteId: number, pisteyear: number) => {
     const resultsInYear = results.filter(r => {
@@ -60,25 +71,13 @@ export const CompetitionsPage: React.FC = () => {
       filtered = filtered.filter(r => r.athlete_name.toLowerCase().includes(athleteSearch.toLowerCase()));
     }
 
-    if (showOnlyTop3) {
+    // Top3 filter: only works with a specific year selected
+    if (showOnlyTop3 && selectedYear) {
       const top3Ids = new Set<number>();
       const athleteIds = Array.from(new Set(filtered.map(r => r.athlete_id)));
-
-      // If a specific year is selected, show Top3 for that year
-      if (selectedYear) {
-        athleteIds.forEach(id => {
-          getTop3PerAthlete(id, selectedYear).forEach(rid => top3Ids.add(rid));
-        });
-      } else {
-        // If no year selected, show Top3 for EACH pisteyear
-        const pisteYears = Array.from(new Set(competitions.map(c => c.pisteyear)));
-        athleteIds.forEach(athleteId => {
-          pisteYears.forEach(year => {
-            getTop3PerAthlete(athleteId, year).forEach(rid => top3Ids.add(rid));
-          });
-        });
-      }
-
+      athleteIds.forEach(id => {
+        getTop3PerAthlete(id, selectedYear).forEach(rid => top3Ids.add(rid));
+      });
       filtered = filtered.filter(r => top3Ids.has(r.id));
     }
 
@@ -138,6 +137,18 @@ export const CompetitionsPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Top3 Warning */}
+      {showOnlyTop3 && !selectedYear && (
+        <div className="bg-yellow-50 border-l-4 border-yellow-400 p-4 mb-6">
+          <div className="flex">
+            <div className="text-yellow-700">
+              <p className="font-medium">💡 Top3 Filter requires a year selection</p>
+              <p className="text-sm">Please select a specific year (2026, 2027, etc.) to see Top3 results</p>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="space-y-6">
         {filteredComps.length === 0 ? (
