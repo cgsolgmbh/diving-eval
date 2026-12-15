@@ -166,27 +166,27 @@ function handleRequest(req, res) {
   if (pathname === '/api/competition-results' && req.method === 'GET') {
     const mockResults = [
       // Alice Müller - 5 competitions with multiple disciplines
-      { id: 1, athlete_id: 1, competition_id: 1, athlete_name: 'Alice Müller', discipline: 'Springbrett 1m', kategorie: 'Jugend A', prefin: 'Vorkampf', points: 425, percentage_to_limit: 95.0 },
-      { id: 2, athlete_id: 1, competition_id: 1, athlete_name: 'Alice Müller', discipline: 'Springbrett 3m', kategorie: 'Jugend A', prefin: 'Vorkampf', points: 480, percentage_to_limit: 107.0 },
-      { id: 3, athlete_id: 1, competition_id: 2, athlete_name: 'Alice Müller', discipline: 'Springbrett 1m', kategorie: 'Jugend A', prefin: '1/2 Finale', points: 465, percentage_to_limit: 104.0 },
-      { id: 4, athlete_id: 1, competition_id: 2, athlete_name: 'Alice Müller', discipline: 'Plattform', kategorie: 'Jugend A', prefin: 'Vorkampf', points: 455, percentage_to_limit: 102.0 },
-      { id: 5, athlete_id: 1, competition_id: 3, athlete_name: 'Alice Müller', discipline: 'Springbrett 3m', kategorie: 'Jugend A', prefin: 'Finale', points: 490, percentage_to_limit: 110.0 },
-      { id: 6, athlete_id: 1, competition_id: 4, athlete_name: 'Alice Müller', discipline: 'Springbrett 1m', kategorie: 'Jugend A', prefin: 'Vorkampf', points: 410, percentage_to_limit: 92.0 },
+      { id: 1, athlete_id: 1, competition_id: 1, athlete_name: 'Alice Müller', discipline: '1m', kategorie: 'Jugend A', prefin: 'Vorkampf', points: 425, percentage_to_limit: 95.0 },
+      { id: 2, athlete_id: 1, competition_id: 1, athlete_name: 'Alice Müller', discipline: '3m', kategorie: 'Jugend A', prefin: 'Vorkampf', points: 480, percentage_to_limit: 107.0 },
+      { id: 3, athlete_id: 1, competition_id: 2, athlete_name: 'Alice Müller', discipline: '1m', kategorie: 'Jugend A', prefin: '1/2 Finale', points: 465, percentage_to_limit: 104.0 },
+      { id: 4, athlete_id: 1, competition_id: 2, athlete_name: 'Alice Müller', discipline: 'Platform', kategorie: 'Jugend A', prefin: 'Vorkampf', points: 455, percentage_to_limit: 102.0 },
+      { id: 5, athlete_id: 1, competition_id: 3, athlete_name: 'Alice Müller', discipline: '3m', kategorie: 'Jugend A', prefin: 'Finale', points: 490, percentage_to_limit: 110.0 },
+      { id: 6, athlete_id: 1, competition_id: 4, athlete_name: 'Alice Müller', discipline: '1m', kategorie: 'Jugend A', prefin: 'Vorkampf', points: 410, percentage_to_limit: 92.0 },
       { id: 7, athlete_id: 1, competition_id: 5, athlete_name: 'Alice Müller', discipline: 'Synchro 1m', kategorie: 'Jugend A', prefin: '1/2 Finale', points: 470, percentage_to_limit: 105.0 },
 
       // Bob Schmidt - 5 competitions
-      { id: 8, athlete_id: 2, competition_id: 1, athlete_name: 'Bob Schmidt', discipline: 'Springbrett 1m', kategorie: 'Elite', prefin: 'Vorkampf', points: 445, percentage_to_limit: 85.0 },
-      { id: 9, athlete_id: 2, competition_id: 1, athlete_name: 'Bob Schmidt', discipline: 'Plattform', kategorie: 'Elite', prefin: 'Vorkampf', points: 505, percentage_to_limit: 115.0 },
-      { id: 10, athlete_id: 2, competition_id: 2, athlete_name: 'Bob Schmidt', discipline: 'Springbrett 3m', kategorie: 'Elite', prefin: '1/2 Finale', points: 455, percentage_to_limit: 87.0 },
-      { id: 11, athlete_id: 2, competition_id: 3, athlete_name: 'Bob Schmidt', discipline: 'Springbrett 1m', kategorie: 'Elite', prefin: 'Finale', points: 480, percentage_to_limit: 92.0 },
-      { id: 12, athlete_id: 2, competition_id: 4, athlete_name: 'Bob Schmidt', discipline: 'Plattform', kategorie: 'Elite', prefin: 'Vorkampf', points: 520, percentage_to_limit: 118.0 },
-      { id: 13, athlete_id: 2, competition_id: 5, athlete_name: 'Bob Schmidt', discipline: 'Springbrett 3m', kategorie: 'Elite', prefin: 'Finale', points: 500, percentage_to_limit: 109.0 },
+      { id: 8, athlete_id: 2, competition_id: 1, athlete_name: 'Bob Schmidt', discipline: '1m', kategorie: 'Elite', prefin: 'Vorkampf', points: 445, percentage_to_limit: 85.0 },
+      { id: 9, athlete_id: 2, competition_id: 1, athlete_name: 'Bob Schmidt', discipline: 'Platform', kategorie: 'Elite', prefin: 'Vorkampf', points: 505, percentage_to_limit: 115.0 },
+      { id: 10, athlete_id: 2, competition_id: 2, athlete_name: 'Bob Schmidt', discipline: '3m', kategorie: 'Elite', prefin: '1/2 Finale', points: 455, percentage_to_limit: 87.0 },
+      { id: 11, athlete_id: 2, competition_id: 3, athlete_name: 'Bob Schmidt', discipline: '1m', kategorie: 'Elite', prefin: 'Finale', points: 480, percentage_to_limit: 92.0 },
+      { id: 12, athlete_id: 2, competition_id: 4, athlete_name: 'Bob Schmidt', discipline: 'Platform', kategorie: 'Elite', prefin: 'Vorkampf', points: 520, percentage_to_limit: 118.0 },
+      { id: 13, athlete_id: 2, competition_id: 5, athlete_name: 'Bob Schmidt', discipline: '3m', kategorie: 'Elite', prefin: 'Finale', points: 500, percentage_to_limit: 109.0 },
 
       // Celia Keller - 4 competitions
-      { id: 14, athlete_id: 3, competition_id: 1, athlete_name: 'Celia Keller', discipline: 'Springbrett 1m', kategorie: 'Jugend B', prefin: 'Vorkampf', points: 410, percentage_to_limit: 92.0 },
-      { id: 15, athlete_id: 3, competition_id: 2, athlete_name: 'Celia Keller', discipline: 'Springbrett 3m', kategorie: 'Jugend B', prefin: '1/2 Finale', points: 445, percentage_to_limit: 99.5 },
-      { id: 16, athlete_id: 3, competition_id: 3, athlete_name: 'Celia Keller', discipline: 'Plattform', kategorie: 'Jugend B', prefin: 'Vorkampf', points: 430, percentage_to_limit: 96.0 },
-      { id: 17, athlete_id: 3, competition_id: 5, athlete_name: 'Celia Keller', discipline: 'Springbrett 1m', kategorie: 'Jugend B', prefin: 'Finale', points: 450, percentage_to_limit: 101.0 },
+      { id: 14, athlete_id: 3, competition_id: 1, athlete_name: 'Celia Keller', discipline: '1m', kategorie: 'Jugend B', prefin: 'Vorkampf', points: 410, percentage_to_limit: 92.0 },
+      { id: 15, athlete_id: 3, competition_id: 2, athlete_name: 'Celia Keller', discipline: '3m', kategorie: 'Jugend B', prefin: '1/2 Finale', points: 445, percentage_to_limit: 99.5 },
+      { id: 16, athlete_id: 3, competition_id: 3, athlete_name: 'Celia Keller', discipline: 'Platform', kategorie: 'Jugend B', prefin: 'Vorkampf', points: 430, percentage_to_limit: 96.0 },
+      { id: 17, athlete_id: 3, competition_id: 5, athlete_name: 'Celia Keller', discipline: '1m', kategorie: 'Jugend B', prefin: 'Finale', points: 450, percentage_to_limit: 101.0 },
     ];
     sendResponse(res, 200, { status: 'success', count: mockResults.length, data: mockResults });
     return;
