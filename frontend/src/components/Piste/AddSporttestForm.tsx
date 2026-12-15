@@ -11,6 +11,8 @@ interface AddSporttestFormProps {
 
 export interface SporttestFormData {
   athlete_id: number;
+  test_name: string; // e.g., "Winter Sporttest 2026", "Spring Training Test"
+  pisteyear: number; // e.g., 2026, 2027
   test_date: string;
   bodysize: number; // CM
   upper_body_size: number; // CM
@@ -37,6 +39,8 @@ export const AddSporttestForm: React.FC<AddSporttestFormProps> = ({
 }) => {
   const [formData, setFormData] = useState<SporttestFormData>({
     athlete_id: athletes.length > 0 ? athletes[0].id : 0,
+    test_name: '',
+    pisteyear: new Date().getFullYear(),
     test_date: new Date().toISOString().split('T')[0],
     bodysize: 0,
     upper_body_size: 0,
@@ -63,6 +67,11 @@ export const AddSporttestForm: React.FC<AddSporttestFormProps> = ({
 
     if (!formData.athlete_id) {
       setError('Athlete is required');
+      return;
+    }
+
+    if (!formData.test_name.trim()) {
+      setError('Test name is required');
       return;
     }
 
@@ -103,7 +112,7 @@ export const AddSporttestForm: React.FC<AddSporttestFormProps> = ({
             </div>
           )}
 
-          {/* Athlete & Date */}
+          {/* Athlete, Name, PisteYear & Date */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-gray-50 p-4 rounded-lg">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -119,6 +128,39 @@ export const AddSporttestForm: React.FC<AddSporttestFormProps> = ({
                 {athletes.map(a => (
                   <option key={a.id} value={a.id}>
                     {a.first_name} {a.last_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Test Name * (e.g., "Winter Sporttest 2026")
+              </label>
+              <input
+                type="text"
+                name="test_name"
+                value={formData.test_name}
+                onChange={handleChange}
+                placeholder="e.g., Winter Sporttest 2026"
+                className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Piste Year *
+              </label>
+              <select
+                name="pisteyear"
+                value={formData.pisteyear}
+                onChange={handleChange}
+                className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-600"
+              >
+                <option value="">-- Select Year --</option>
+                {[2024, 2025, 2026, 2027, 2028].map(year => (
+                  <option key={year} value={year}>
+                    {year}
                   </option>
                 ))}
               </select>
