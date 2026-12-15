@@ -8,11 +8,16 @@
 
 ## Overview
 
-**Piste** is the platform diving evaluation system for Swiss Aquatics competitions. It manages:
-- Athlete registration for platform diving events
-- Competition results tracking
-- Reference data (scoring benchmarks, training requirements, qualification rules)
-- Role-based access to results and administration
+**Piste** is a comprehensive athlete evaluation system that combines multiple data sources:
+
+1. **Sporttest** - Training-based athletic assessment
+2. **Resultatsverbesserungen** - Performance improvements tracking
+3. **Qualitätsverbesserungen** - Quality improvements tracking
+4. **Wettkampfresultate** - Competition results (from competitions module)
+
+All these components contribute **points** that determine **Talentcard Status** (Regional or National).
+
+**Important**: Piste is SEPARATE from Competitions, but competition results feed into Piste evaluation.
 
 ---
 
@@ -34,15 +39,49 @@ _Enter and manage competition diving results_
 ---
 
 ### Workflow 2: Piste (Platform Management)
-_Core Piste evaluation system_
+_Core Piste evaluation system - Sporttest, Results improvements, Quality improvements_
 
-**Steps** (to be detailed):
-1. TBD
+**Components:**
+1. Sporttest scores (training-based assessment)
+2. Resultatsverbesserungen (performance improvements)
+3. Qualitätsverbesserungen (quality improvements)
+4. Wettkampfresultate (competition results feed in)
 
-**Who can access**: Admin, Federation
-**Current pain point**: _[To be documented]_
+All components = **Piste Points** → Determines if **qual_piste=Regional** or **qual_piste=National**
+
+**Who can access**: Admin, Federation (write), Club/Athlete (read-only)
 
 ---
+
+### Talentcard Status Logic (CRITICAL!)
+
+**Talentcard determination requires BOTH conditions:**
+
+✅ **Condition 1 (Piste)**: qual_piste must be True
+- Regional: Piste regional qualification reached
+- National: Piste national qualification reached
+
+✅ **Condition 2 (Competition)**: Competition result in PisteYear must reach qualification
+- Regional: Wettkampfresultat reaches Regional threshold (via reference table)
+- National: Wettkampfresultat reaches National threshold (via reference table)
+
+**Result Combinations:**
+- 2x Yes National → **Talentcard National** ✅
+- 2x Yes Regional → **Talentcard Regional** ✅
+- 1x Yes National + 1x Yes Regional → **Talentcard Regional** (worst-case)
+- Any "No" → No Talentcard
+
+**Example:**
+- Athlete reaches `qual_piste=National` ✓
+- AND athlete achieves National-level competition result in PisteYear ✓
+- → **Talentcard National**
+
+---
+
+**IMPORTANT**: This logic links Piste module with Competitions module!
+- Piste qualification alone is NOT sufficient
+- Competition result alone is NOT sufficient
+- BOTH must be achieved in the same PisteYear
 
 ## Role-Based Access Control (RBAC) - v3 Design
 
