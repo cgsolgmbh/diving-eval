@@ -4,7 +4,7 @@
 
 import React from 'react';
 import { MainLayout } from '../components/Layout/MainLayout';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext'; // Correct: pages ist eine Ebene tiefer
 
 export const DashboardPage: React.FC = () => {
   const { user } = useAuth();

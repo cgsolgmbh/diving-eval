@@ -3,7 +3,7 @@
  */
 
 import React, { useState } from 'react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
 import { ChevronDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -22,14 +22,16 @@ interface NavMenu {
 
 const menus: NavMenu[] = [
   {
-    title: 'Athletes',
+    title: 'People',
     icon: '👥',
     roles: ['admin', 'federation', 'club', 'athlete'],
     items: [
-      { label: 'View All Athletes', href: '/athletes', roles: ['admin', 'federation', 'club'] },
-      { label: 'Add New Athlete', href: '/athletes/new', roles: ['admin', 'federation', 'club'] },
-      { label: 'Import Athletes', href: '/athletes/import', roles: ['admin', 'federation'] },
-      { label: 'My Profile', href: '/athletes/me', roles: ['athlete'] },
+      { label: 'View All People', href: '/people', roles: ['admin', 'federation', 'club'] },
+      { label: 'Add Person', href: '/people/new', roles: ['admin', 'federation', 'club'] },
+      { label: 'Edit Person', href: '/people/edit', roles: ['admin', 'federation', 'club'] },
+      { label: 'Manage Clubs', href: '/clubs', roles: ['admin', 'federation'] },
+      { label: 'Import People', href: '/people/import', roles: ['admin', 'federation'] },
+      { label: 'My Profile', href: '/people/me', roles: ['athlete'] },
     ],
   },
   {
@@ -38,7 +40,8 @@ const menus: NavMenu[] = [
     roles: ['admin', 'federation', 'club', 'athlete'],
     items: [
       { label: 'Piste Results', href: '/piste/results', roles: ['admin', 'federation', 'club', 'athlete'] },
-      { label: 'Create Result', href: '/piste/results/new', roles: ['admin', 'federation'] },
+      { label: 'Record Results', href: '/piste/results/new', roles: ['admin', 'federation'] },
+      { label: 'Edit Results', href: '/piste/results/edit', roles: ['admin', 'federation'] },
       { label: 'Reference Data', href: '/piste/reference', roles: ['admin', 'federation'] },
     ],
   },
@@ -47,9 +50,10 @@ const menus: NavMenu[] = [
     icon: '🏆',
     roles: ['admin', 'federation', 'club', 'athlete'],
     items: [
-      { label: 'View All', href: '/competitions', roles: ['admin', 'federation', 'club', 'athlete'] },
+      { label: 'View All Competitions', href: '/competitions', roles: ['admin', 'federation', 'club', 'athlete'] },
       { label: 'Create Competition', href: '/competitions/new', roles: ['admin', 'federation'] },
-      { label: 'Register Athletes', href: '/competitions/register', roles: ['club', 'admin'] },
+      { label: 'Add Results', href: '/competitions/results/new', roles: ['admin', 'federation', 'club'] },
+      { label: 'Edit Results', href: '/competitions/results/edit', roles: ['admin', 'federation', 'club'] },
     ],
   },
   {
@@ -57,9 +61,10 @@ const menus: NavMenu[] = [
     icon: '👨‍⚖️',
     roles: ['admin', 'federation', 'club'],
     items: [
-      { label: 'Manage Judges', href: '/judges', roles: ['admin', 'federation'] },
+      { label: 'All Judges', href: '/judges', roles: ['admin', 'federation'] },
+      { label: 'Add Judge', href: '/judges/new', roles: ['admin', 'federation'] },
       { label: 'Judge Status', href: '/judges/status', roles: ['admin', 'federation'] },
-      { label: 'Assignments', href: '/judges/assignments', roles: ['admin', 'federation'] },
+      { label: 'Training Records', href: '/judges/training', roles: ['admin', 'federation'] },
     ],
   },
   {

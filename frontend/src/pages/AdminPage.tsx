@@ -4,7 +4,7 @@
 
 import React, { useState } from 'react';
 import { MainLayout } from '../components/Layout/MainLayout';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext'; // Correct: pages ist eine Ebene tiefer
 import { Mail, AlertCircle } from 'lucide-react';
 
 export const AdminPage: React.FC = () => {

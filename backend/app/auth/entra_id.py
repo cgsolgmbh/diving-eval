@@ -1,12 +1,11 @@
 """Azure Entra ID (OAuth 2.0) authentication integration."""
 
 from fastapi import HTTPException, status, Depends
-from fastapi.security import HTTPBearer, HTTPAuthCredentials
+from fastapi.security import HTTPBearer
 from jose import JWTError, jwt
 from typing import Optional, Dict, Any
 from datetime import datetime, timedelta
 from app.config import settings
-
 
 security = HTTPBearer()
 
@@ -45,13 +44,8 @@ class EntraIDAuth:
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
-    async def get_current_user(self, credentials: HTTPAuthCredentials = Depends(security)) -> Dict[str, Any]:
-        """
-        Dependency to extract and verify current user from JWT token.
-
-        In production, this would validate against Entra ID.
-        For now, it validates local JWT tokens.
-        """
+    async def get_current_user(self, credentials) -> Dict[str, Any]:
+        """Extract and verify current user from JWT token."""
         token = credentials.credentials
 
         try:
@@ -80,24 +74,12 @@ class EntraIDAuth:
             )
 
     async def login(self, email: str, password: Optional[str] = None) -> Dict[str, Any]:
-        """
-        Handle user login.
-
-        In production:
-        - Validate against Entra ID
-        - Check if user is guest (via email)
-        - Assign roles based on group membership
-
-        For now: Simplified mock implementation
-        """
-        # TODO: Call Entra ID API to validate credentials
-        # For development, we'll use mock data
-
-        # Simulate role assignment
+        """Handle user login."""
+        # Simplified mock implementation for local testing
         role = self._get_user_role(email)
 
         token_data = {
-            "sub": email.split("@")[0],  # username
+            "sub": email.split("@")[0],
             "email": email,
             "role": role,
         }
@@ -114,25 +96,11 @@ class EntraIDAuth:
         }
 
     def _get_user_role(self, email: str) -> str:
-        """
-        Determine user role based on email domain and Entra ID group membership.
-
-        Rules:
-        - Admin: special list (env var or DB)
-        - Federation: special list
-        - Club: has club_id in profile
-        - Athlete: standard user
-        - Guest: external email (non-organization)
-        """
-        # TODO: Query Entra ID groups and profile
-
-        # Mock implementation
+        """Determine user role based on email."""
         if "admin" in email:
             return "admin"
         elif "federation" in email:
             return "federation"
-        elif email.endswith("@swimmingclub.ch"):
-            return "club"
         else:
             return "athlete"
 
@@ -142,7 +110,7 @@ auth = EntraIDAuth()
 
 
 # Dependency to use in endpoints
-async def get_current_user(credentials: HTTPAuthCredentials = Depends(security)) -> Dict[str, Any]:
+async def get_current_user(credentials = Depends(security)) -> Dict[str, Any]:
     """Get current authenticated user."""
     return await auth.get_current_user(credentials)
 

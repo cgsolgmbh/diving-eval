@@ -4,7 +4,7 @@
 
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext'; // Correct: pages ist eine Ebene tiefer
 
 export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');

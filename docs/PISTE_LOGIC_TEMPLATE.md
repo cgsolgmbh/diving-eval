@@ -88,6 +88,28 @@ _This is flexible and can be adjusted per workflow_
 
 ## Scoring & Calculation Rules
 
+### Birth Date Quarter (Q1-Q4) & Bonus/Malus Points
+**CONFIRMED from v2 code (app.py:4753)**
+
+Birth quarter determines **bioagevalue** (bonus/malus points):
+
+| Quarter | Months | Points | Category |
+|---------|--------|--------|----------|
+| **Q1** | Jan-Mar (1-3) | **-1.0** | Nachteil (Youngest in age group) |
+| **Q2** | Apr-Jun (4-6) | **-0.5** | Leicht Nachteil |
+| **Q3** | Jul-Sep (7-9) | **+0.5** | Leicht Vorteil |
+| **Q4** | Oct-Dec (10-12) | **+1.0** | Vorteil (Oldest in age group) |
+
+**Storage:** `socadditionalvalues` table, field `bioagevalue`
+
+**Calculation:**
+```python
+bioage_map = {"q1": -1, "q2": -0.5, "q3": 0.5, "q4": 1}
+bioagevalue = bioage_map.get(str(bioage).lower(), 0)
+```
+
+**Applied in:** Final score calculation as adjustment factor
+
 ### Current Understanding (from v2)
 _[To be detailed with formulas]_
 
@@ -96,6 +118,7 @@ _[To be detailed with formulas]_
 - What role do `pisterefcomppoints` play?
 - Are there minimum qualifying scores?
 - Special rules for synchro events?
+- When/how is quarter bonus applied?
 
 ---
 
@@ -125,14 +148,18 @@ Each section can expand later without cluttering the main menu.
 
 ---
 
-## Next Steps to Complete This Document
+## Athletes Data Model
 
-1. ✅ Workflow structure created
-2. ⏳ Detail each workflow step-by-step
-3. ⏳ Document specific scoring formulas
-4. ⏳ List current pain points with examples
-5. ⏳ Confirm role-based access rules
-6. ⏳ Add validation rules & edge cases
+### Athlete Fields (for Add/Edit)
+- `first_name` - Vorname (text, required)
+- `last_name` - Nachname (text, required)
+- `sex` - Geschlecht (M/F, dropdown, required)
+- `birth_date` - Geburtsdatum (date input, YYYY-MM-DD)
+  - Fallback: `01.01.YYYY` if unknown
+  - **Used in:** Quarter calculation (Q1-Q4) for Piste scoring
+- `club` - Klub (dropdown from clubs table, required)
+- `category` - Age Category (auto-calculated from birth_date)
 
-**When ready**: Backend developer uses this doc to build API endpoints + business logic
+### Club Selection
+Clubs are loaded from `clubs` table (or similar reference table)
 

@@ -4,7 +4,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { MainLayout } from '../components/Layout/MainLayout';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext'; // Correct: pages ist eine Ebene tiefer
 import { pisteService } from '../services/pisteService';
 import { PisteResult } from '../types';
 import { Plus, Loader, Download } from 'lucide-react';

@@ -8,7 +8,8 @@ import { AuthProvider } from './context/AuthContext';
 import { ProtectedRoute } from './components/Auth/ProtectedRoute';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { AthletesPage } from './pages/AthletesPage';
+import { PeoplePage } from './pages/PeoplePage';
+import { ClubsPage } from './pages/ClubsPage';
 import { PisteResultsPage } from './pages/PisteResultsPage';
 import { CompetitionsPage } from './pages/CompetitionsPage';
 import { JudgesPage } from './pages/JudgesPage';
@@ -32,10 +33,19 @@ function App() {
           />
 
           <Route
-            path="/athletes"
+            path="/people"
             element={
               <ProtectedRoute>
-                <AthletesPage />
+                <PeoplePage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/clubs"
+            element={
+              <ProtectedRoute allowedRoles={['admin', 'federation']}>
+                <ClubsPage />
               </ProtectedRoute>
             }
           />

@@ -1,128 +1,196 @@
-/**
- * Competitions Page
- */
-
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { MainLayout } from '../components/Layout/MainLayout';
 import { useAuth } from '../context/AuthContext';
-import { Plus, Loader, Users, Calendar } from 'lucide-react';
-
-interface Competition {
-  id: number;
-  name: string;
-  year: number;
-  location: string;
-  start_date: string;
-  status?: 'upcoming' | 'ongoing' | 'finished';
-}
+import { Competition, CompetitionResult } from '../types';
+import { api } from '../services/api';
+import { Plus, Search, Calendar, MapPin, Trophy, Loader } from 'lucide-react';
 
 export const CompetitionsPage: React.FC = () => {
   const { hasRole } = useAuth();
   const [competitions, setCompetitions] = useState<Competition[]>([]);
+  const [results, setResults] = useState<CompetitionResult[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [filterYear, setFilterYear] = useState(new Date().getFullYear());
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedYear, setSelectedYear] = useState<number | null>(null);
+  const [athleteSearch, setAthleteSearch] = useState('');
+  const [showOnlyTop3, setShowOnlyTop3] = useState(false);
 
   useEffect(() => {
-    loadCompetitions();
+    loadData();
   }, []);
 
-  const loadCompetitions = async () => {
+  const loadData = async () => {
     setIsLoading(true);
     try {
-      // TODO: Call competitionService.getAll()
-      setCompetitions([
-        {
-          id: 1,
-          name: 'Swiss National Championship',
-          year: 2025,
-          location: 'Zurich',
-          start_date: '2025-06-15',
-          status: 'upcoming',
-        },
+      const [compsRes, resultsRes] = await Promise.all([
+        api.get('/competitions'),
+        api.get('/competition-results'),
       ]);
+      setCompetitions(compsRes.data || []);
+      setResults(resultsRes.data || []);
     } catch (err) {
-      console.error(err);
+      console.error('Failed to load data:', err);
     } finally {
       setIsLoading(false);
     }
   };
 
+  const pisteYears = Array.from(new Set(competitions.map(c => c.pisteyear))).sort((a, b) => b - a);
+
+  const filteredComps = useMemo(() => {
+    return competitions.filter(comp => {
+      const yearMatch = !selectedYear || comp.pisteyear === selectedYear;
+      const searchMatch = comp.name.toLowerCase().includes(searchTerm.toLowerCase());
+      return yearMatch && searchMatch;
+    });
+  }, [selectedYear, searchTerm, competitions]);
+
+  const getTop3PerAthlete = (athleteId: number, pisteyear: number) => {
+    const resultsInYear = results.filter(r => {
+      const comp = competitions.find(c => c.id === r.competition_id);
+      return r.athlete_id === athleteId && comp?.pisteyear === pisteyear && comp?.counts_for_piste;
+    });
+    return resultsInYear.sort((a, b) => b.percentage_to_limit - a.percentage_to_limit).slice(0, 3).map(r => r.id);
+  };
+
+  const displayResults = useMemo(() => {
+    let filtered = results;
+
+    if (athleteSearch) {
+      filtered = filtered.filter(r => r.athlete_name.toLowerCase().includes(athleteSearch.toLowerCase()));
+    }
+
+    if (showOnlyTop3) {
+      const top3Ids = new Set<number>();
+      const athleteIds = Array.from(new Set(filtered.map(r => r.athlete_id)));
+
+      // If a specific year is selected, show Top3 for that year
+      if (selectedYear) {
+        athleteIds.forEach(id => {
+          getTop3PerAthlete(id, selectedYear).forEach(rid => top3Ids.add(rid));
+        });
+      } else {
+        // If no year selected, show Top3 for EACH pisteyear
+        const pisteYears = Array.from(new Set(competitions.map(c => c.pisteyear)));
+        athleteIds.forEach(athleteId => {
+          pisteYears.forEach(year => {
+            getTop3PerAthlete(athleteId, year).forEach(rid => top3Ids.add(rid));
+          });
+        });
+      }
+
+      filtered = filtered.filter(r => top3Ids.has(r.id));
+    }
+
+    return filtered;
+  }, [results, athleteSearch, showOnlyTop3, selectedYear, competitions]);
+
+  if (isLoading) {
+    return (
+      <MainLayout>
+        <div className="text-center py-12">
+          <Loader className="animate-spin mx-auto mb-4" size={32} />
+          <p>Loading...</p>
+        </div>
+      </MainLayout>
+    );
+  }
+
   return (
     <MainLayout>
       <div className="mb-8">
-        <div className="flex justify-between items-center">
-          <div>
-            <h2 className="text-3xl font-bold text-gray-900">🏆 Competitions</h2>
-            <p className="text-gray-600 mt-1">Manage diving competitions</p>
-          </div>
+        <div className="flex justify-between items-center mb-6">
+          <h2 className="text-3xl font-bold text-gray-900">🏆 Competitions</h2>
           {hasRole('admin', 'federation') && (
-            <button className="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition">
+            <button className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg">
               <Plus size={20} />
-              New Competition
+              Add
             </button>
           )}
         </div>
-      </div>
 
-      {/* Filter */}
-      <div className="mb-6">
-        <label className="block text-sm font-medium text-gray-700 mb-2">Year</label>
-        <select
-          value={filterYear}
-          onChange={(e) => setFilterYear(parseInt(e.target.value))}
-          className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-        >
-          <option value={2024}>2024</option>
-          <option value={2025}>2025</option>
-          <option value={2026}>2026</option>
-        </select>
-      </div>
-
-      {/* Loading */}
-      {isLoading ? (
-        <div className="text-center py-12">
-          <Loader className="animate-spin mx-auto mb-4" size={32} />
-          <p className="text-gray-600">Loading competitions...</p>
-        </div>
-      ) : (
-        /* Cards */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {competitions.map(comp => (
-            <div key={comp.id} className="bg-white rounded-lg shadow hover:shadow-lg transition overflow-hidden border-t-4 border-green-600">
-              <div className="p-6">
-                <h3 className="text-lg font-bold text-gray-900 mb-2">{comp.name}</h3>
-                <div className="space-y-2 text-sm text-gray-600 mb-4">
-                  <div className="flex items-center gap-2">
-                    <Calendar size={16} />
-                    {new Date(comp.start_date).toLocaleDateString()}
-                  </div>
-                  <div>{comp.location}</div>
-                </div>
-
-                <div className="flex gap-2 mb-4">
-                  <span className="inline-block px-2 py-1 bg-green-100 text-green-800 text-xs font-semibold rounded">
-                    {comp.status?.toUpperCase()}
-                  </span>
-                  <span className="inline-block px-2 py-1 bg-blue-100 text-blue-800 text-xs font-semibold rounded">
-                    {comp.year}
-                  </span>
-                </div>
-
-                <div className="flex gap-2 pt-4 border-t border-gray-200">
-                  <button className="flex-1 text-center text-blue-600 hover:text-blue-800 py-2 font-medium hover:bg-blue-50 rounded transition">
-                    View Results
-                  </button>
-                  {hasRole('admin', 'federation') && (
-                    <button className="flex-1 text-center text-gray-600 hover:text-gray-800 py-2 font-medium hover:bg-gray-50 rounded transition">
-                      Edit
-                    </button>
-                  )}
-                </div>
-              </div>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Year</label>
+            <div className="flex gap-2 flex-wrap">
+              <button onClick={() => setSelectedYear(null)} className={`px-3 py-2 rounded text-sm ${!selectedYear ? 'bg-blue-600 text-white' : 'bg-gray-200'}`}>All</button>
+              {pisteYears.map(year => (
+                <button key={year} onClick={() => setSelectedYear(year)} className={`px-3 py-2 rounded text-sm ${selectedYear === year ? 'bg-blue-600 text-white' : 'bg-gray-200'}`}>{year}</button>
+              ))}
             </div>
-          ))}
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Search Competition</label>
+            <input type="text" placeholder="Search..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="w-full px-3 py-2 border rounded-md" />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Search Athlete</label>
+            <input type="text" placeholder="Name..." value={athleteSearch} onChange={(e) => setAthleteSearch(e.target.value)} className="w-full px-3 py-2 border rounded-md" />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">&nbsp;</label>
+            <button onClick={() => setShowOnlyTop3(!showOnlyTop3)} className={`w-full px-3 py-2 rounded font-medium ${showOnlyTop3 ? 'bg-yellow-500 text-white' : 'bg-gray-200'}`}>
+              {showOnlyTop3 ? '🏆 Top3 Only' : 'All Results'}
+            </button>
+          </div>
         </div>
-      )}
+      </div>
+
+      <div className="space-y-6">
+        {filteredComps.length === 0 ? (
+          <div className="text-center py-12 bg-gray-50 rounded-lg">
+            <p className="text-gray-600">No competitions found</p>
+          </div>
+        ) : (
+          filteredComps.map(comp => {
+            const compResults = displayResults.filter(r => r.competition_id === comp.id);
+            return (
+              <div key={comp.id} className="bg-white rounded-lg shadow p-6">
+                <h3 className="text-lg font-bold mb-2">{comp.name}</h3>
+                <div className="flex gap-4 text-sm text-gray-600 mb-4">
+                  <span><Calendar size={14} className="inline" /> {new Date(comp.start_date).toLocaleDateString()}</span>
+                  <span><MapPin size={14} className="inline" /> {comp.location}</span>
+                  <span className={`px-2 py-1 rounded text-xs ${comp.counts_for_piste ? 'bg-green-100 text-green-800' : 'bg-gray-100'}`}>
+                    {comp.counts_for_piste ? '✓ Piste' : '○ Demo'}
+                  </span>
+                </div>
+
+                {compResults.length > 0 ? (
+                  <table className="w-full text-sm">
+                    <thead className="bg-gray-50 border-b">
+                      <tr>
+                        <th className="px-4 py-2 text-left">Athlete</th>
+                        <th className="px-4 py-2 text-left">Discipline</th>
+                        <th className="px-4 py-2 text-left">Category</th>
+                        <th className="px-4 py-2 text-left">PreFin</th>
+                        <th className="px-4 py-2 text-right">Points</th>
+                        <th className="px-4 py-2 text-right">% JEM</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {compResults.map(r => (
+                        <tr key={r.id} className={showOnlyTop3 ? 'bg-yellow-50' : ''}>
+                          <td className="px-4 py-3">{r.athlete_name}</td>
+                          <td className="px-4 py-3 text-sm">{r.discipline}</td>
+                          <td className="px-4 py-3 text-sm">{r.kategorie}</td>
+                          <td className="px-4 py-3 text-sm">{r.prefin}</td>
+                          <td className="px-4 py-3 text-right font-semibold">{r.points}</td>
+                          <td className="px-4 py-3 text-right"><span className="font-bold">{r.percentage_to_limit.toFixed(1)}%</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="text-gray-600 text-sm">No results {athleteSearch ? 'for this athlete' : ''}</p>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
     </MainLayout>
   );
 };

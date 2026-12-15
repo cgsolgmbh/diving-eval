@@ -24,8 +24,8 @@ class Settings(BaseSettings):
     app_debug: bool = False
     secret_key: str
 
-    # CORS
-    cors_origins: List[str] = ["http://localhost:5173", "http://localhost:3000"]
+    # CORS (comma-separated string in .env)
+    cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
     # Logging
     log_level: str = "INFO"
@@ -52,3 +52,7 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+# Parse CORS origins string to list
+if isinstance(settings.cors_origins, str):
+    settings.cors_origins = [url.strip() for url in settings.cors_origins.split(",")]

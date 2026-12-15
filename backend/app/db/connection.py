@@ -1,11 +1,17 @@
 """Database connection and session management."""
 
-import pymssql
 import logging
 from typing import Optional
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+
+try:
+    import pyodbc
+    HAS_PYODBC = True
+except ImportError:
+    HAS_PYODBC = False
+    import pymssql
 
 
 class DatabaseConnection:
@@ -17,24 +23,42 @@ class DatabaseConnection:
         self.user = settings.db_user
         self.password = settings.db_password
         self.database = settings.db_name
-        self._connection: Optional[pymssql.Connection] = None
+        self._connection: Optional[object] = None
+        self.use_pyodbc = HAS_PYODBC
 
-    def connect(self) -> pymssql.Connection:
+    def connect(self):
         """Create and return a database connection."""
         if self._connection is None:
             try:
-                self._connection = pymssql.connect(
-                    server=self.host,
-                    user=self.user,
-                    password=self.password,
-                    database=self.database,
-                    port=self.port,
-                    timeout=30,
-                )
+                if self.use_pyodbc:
+                    # Using pyodbc (better for Azure SQL)
+                    connection_string = (
+                        f"Driver={{ODBC Driver 18 for SQL Server}};"
+                        f"Server=tcp:{self.host},{self.port};"
+                        f"Database={self.database};"
+                        f"UID={self.user};"
+                        f"PWD={self.password};"
+                        f"Encrypt=yes;"
+                        f"TrustServerCertificate=no;"
+                        f"Connection Timeout=30;"
+                    )
+                    self._connection = pyodbc.connect(connection_string)
+                    self._connection.autocommit = True
+                else:
+                    # Fallback to pymssql
+                    self._connection = pymssql.connect(
+                        server=self.host,
+                        user=self.user,
+                        password=self.password,
+                        database=self.database,
+                        port=self.port,
+                        timeout=30,
+                    )
                 logger.info(f"Connected to database: {self.database}")
-            except pymssql.Error as e:
+            except Exception as e:
                 logger.error(f"Database connection failed: {e}")
                 raise
+
         return self._connection
 
     def disconnect(self):
@@ -48,12 +72,22 @@ class DatabaseConnection:
         """Execute a SELECT query and return results."""
         try:
             conn = self.connect()
-            cursor = conn.cursor(as_dict=True)
-            cursor.execute(query, params or ())
-            results = cursor.fetchall()
+            cursor = conn.cursor()
+
+            if params:
+                cursor.execute(query, params)
+            else:
+                cursor.execute(query)
+
+            # Fetch all results as dictionaries
+            columns = [desc[0] for desc in cursor.description] if cursor.description else []
+            results = []
+            for row in cursor.fetchall():
+                results.append(dict(zip(columns, row)))
+
             cursor.close()
             return results
-        except pymssql.Error as e:
+        except Exception as e:
             logger.error(f"Query execution failed: {e}")
             raise
 
@@ -62,13 +96,23 @@ class DatabaseConnection:
         try:
             conn = self.connect()
             cursor = conn.cursor()
-            cursor.execute(query, params or ())
-            conn.commit()
+
+            if params:
+                cursor.execute(query, params)
+            else:
+                cursor.execute(query)
+
+            if self.use_pyodbc:
+                conn.commit()
+            else:
+                conn.commit()
+
             affected_rows = cursor.rowcount
             cursor.close()
             return affected_rows
-        except pymssql.Error as e:
-            conn.rollback()
+        except Exception as e:
+            if self.use_pyodbc:
+                conn.rollback()
             logger.error(f"Update execution failed: {e}")
             raise
 
@@ -77,14 +121,21 @@ class DatabaseConnection:
         try:
             conn = self.connect()
             cursor = conn.cursor()
+
             for params in params_list:
                 cursor.execute(query, params)
-            conn.commit()
+
+            if self.use_pyodbc:
+                conn.commit()
+            else:
+                conn.commit()
+
             affected_rows = cursor.rowcount
             cursor.close()
             return affected_rows
-        except pymssql.Error as e:
-            conn.rollback()
+        except Exception as e:
+            if self.use_pyodbc:
+                conn.rollback()
             logger.error(f"Batch execution failed: {e}")
             raise
 
@@ -96,3 +147,4 @@ db = DatabaseConnection()
 def get_db() -> DatabaseConnection:
     """Dependency to inject database connection in FastAPI endpoints."""
     return db
+

@@ -1,8 +1,10 @@
 """FastAPI Application Entry Point."""
 
 import logging
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from typing import Optional
 from app.config import settings
 from app.auth.entra_id import auth
 from app.api.routes import athletes, piste, competitions, judges, admin
@@ -39,15 +41,20 @@ async def health_check():
     }
 
 
+from pydantic import BaseModel
+
+class LoginRequest(BaseModel):
+    email: str
+    password: Optional[str] = None
+
 # Auth endpoint
 @app.post("/api/auth/login")
-async def login(email: str, password: str = None):
+async def login(request: LoginRequest):
     """
     Login endpoint - returns JWT token.
-
-    In production, this validates credentials against Entra ID.
+    Accepts JSON body with email and optional password.
     """
-    return await auth.login(email, password)
+    return await auth.login(request.email, request.password)
 
 
 # Include API routers

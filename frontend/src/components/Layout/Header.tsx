@@ -3,7 +3,7 @@
  */
 
 import React from 'react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
 import { ChevronDown, LogOut } from 'lucide-react';
 
 export const Header: React.FC = () => {
