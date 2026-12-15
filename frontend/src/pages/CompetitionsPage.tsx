@@ -89,7 +89,7 @@ export const CompetitionsPage: React.FC = () => {
         competition_id: formData.competition_id,
         athlete_name: athlete ? `${athlete.first_name} ${athlete.last_name}` : 'Unknown',
         discipline: formData.discipline,
-        kategorie: athlete?.category || 'Elite',
+        kategorie: formData.kategorie,
         prefin: formData.prefin,
         points: formData.points,
         difficulty: formData.difficulty,

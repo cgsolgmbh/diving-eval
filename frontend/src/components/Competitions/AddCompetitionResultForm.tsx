@@ -14,21 +14,30 @@ export interface CompetitionResultFormData {
   competition_id: number;
   athlete_id: number;
   discipline: string;
+  kategorie: string;
   prefin: string;
   points: number;
   difficulty?: number;
 }
 
 const DISCIPLINES = [
-  'Springbrett 1m',
-  'Springbrett 3m',
-  'Plattform',
-  'Synchro 1m',
-  'Synchro 3m',
-  'Synchro Plattform',
+  '1m',
+  '3m',
+  'Platform',
+  '1m Synchro',
+  '3m Synchro',
+  'Platform Synchro',
   'High Diving',
   'High Diving 20m',
   'High Diving 27m',
+];
+
+const CATEGORIES = [
+  'Jugend A',
+  'Jugend B',
+  'Jugend C',
+  'Jugend D',
+  'Elite',
 ];
 
 const PREFIN_OPTIONS = [
@@ -49,6 +58,7 @@ export const AddCompetitionResultForm: React.FC<AddCompetitionResultFormProps> =
     competition_id: competitions.length > 0 ? competitions[0].id : 0,
     athlete_id: athletes.length > 0 ? athletes[0].id : 0,
     discipline: DISCIPLINES[0],
+    kategorie: 'Elite',
     prefin: 'Vorkampf',
     points: 0,
     difficulty: undefined,
@@ -176,6 +186,24 @@ export const AddCompetitionResultForm: React.FC<AddCompetitionResultFormProps> =
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
+                Category *
+              </label>
+              <select
+                name="kategorie"
+                value={formData.kategorie}
+                onChange={handleChange}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-600"
+              >
+                {CATEGORIES.map(cat => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
                 PreFin *
               </label>
               <select
@@ -193,22 +221,6 @@ export const AddCompetitionResultForm: React.FC<AddCompetitionResultFormProps> =
             </div>
           </div>
 
-          {/* Category Display */}
-          {selectedAthlete && (
-            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-xs text-gray-600">Category (auto)</label>
-                  <p className="font-semibold text-blue-900">{selectedAthlete.category}</p>
-                </div>
-                <div>
-                  <label className="text-xs text-gray-600">Birth Year</label>
-                  <p className="font-semibold text-blue-900">{selectedAthlete.vintage || 'N/A'}</p>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* Points & Difficulty */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -220,11 +232,12 @@ export const AddCompetitionResultForm: React.FC<AddCompetitionResultFormProps> =
                 name="points"
                 value={formData.points}
                 onChange={handleChange}
-                step="0.1"
+                step="0.01"
                 min="0"
-                placeholder="e.g., 425.5"
+                placeholder="e.g., 425.50"
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-600"
               />
+              <p className="text-xs text-gray-500 mt-1">Format: 2 decimal places</p>
             </div>
 
             <div>
