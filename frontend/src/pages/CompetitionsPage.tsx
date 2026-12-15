@@ -6,6 +6,7 @@ import { api } from '../services/api';
 import { Plus, Search, Calendar, MapPin, Trophy, Loader } from 'lucide-react';
 import { AddCompetitionForm, CompetitionFormData } from '../components/Competitions/AddCompetitionForm';
 import { AddCompetitionResultForm, CompetitionResultFormData } from '../components/Competitions/AddCompetitionResultForm';
+import { EditCompetitionResultsPanel } from '../components/Competitions/EditCompetitionResultsPanel';
 
 export const CompetitionsPage: React.FC = () => {
   const { hasRole } = useAuth();
@@ -103,6 +104,32 @@ export const CompetitionsPage: React.FC = () => {
       throw err;
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleUpdateResult = async (updatedResult: CompetitionResult) => {
+    try {
+      // TODO: Send to backend API
+      // await api.put(`/competition-results/${updatedResult.id}`, updatedResult);
+
+      // For now, update local state
+      setResults(results.map(r => r.id === updatedResult.id ? updatedResult : r));
+    } catch (err) {
+      console.error('Failed to update result:', err);
+      throw err;
+    }
+  };
+
+  const handleDeleteResult = async (resultId: number) => {
+    try {
+      // TODO: Send to backend API
+      // await api.delete(`/competition-results/${resultId}`);
+
+      // For now, update local state
+      setResults(results.filter(r => r.id !== resultId));
+    } catch (err) {
+      console.error('Failed to delete result:', err);
+      throw err;
     }
   };
 
@@ -299,6 +326,18 @@ export const CompetitionsPage: React.FC = () => {
           })
         )}
       </div>
+
+      {/* Edit Results Panel (Admin Only) */}
+      {hasRole('admin') && (
+        <EditCompetitionResultsPanel
+          competitions={competitions}
+          results={results}
+          athletes={athletes}
+          onUpdateResult={handleUpdateResult}
+          onDeleteResult={handleDeleteResult}
+          isLoading={isSubmitting}
+        />
+      )}
     </MainLayout>
     </>
   );
