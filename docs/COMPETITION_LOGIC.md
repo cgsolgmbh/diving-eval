@@ -135,7 +135,32 @@ Adjustment applied based on birth quarter:
 
 Applied to final score after points calculation.
 
-## Multiple Disciplines Per Competition
+## Disciplines & Synchronized Events
+
+### Solo Disciplines
+- 1m (1m Springboard)
+- 3m (3m Springboard)
+- Platform (10m Platform)
+- High Diving (Kunstsprünge)
+- High Diving 20m
+- High Diving 27m
+
+### Synchronized Disciplines
+**Same-Sex (Women or Men):**
+- 1m Synchro
+- 3m Synchro
+- Platform Synchro
+
+**Mixed Pairs (Man + Woman):**
+- 1m Synchro Mixed
+- 3m Synchro Mixed
+- Platform Synchro Mixed
+
+**Important:** Mixed pairs have DIFFERENT reference qualification values than same-sex pairs!
+
+Example:
+- 3m Synchro Elite: max_points = 530
+- 3m Synchro Mixed Elite: max_points = 520 (usually lower due to different difficulty levels)
 
 **Important**: One athlete can have MULTIPLE results per competition!
 

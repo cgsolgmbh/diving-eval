@@ -59,6 +59,17 @@ MOCK_REFERENCE_COMP_RESULTS = [
     {"id": 13, "discipline": "Platform", "kategorie": "Jugend C", "result_min": 0, "result_max": 500, "max_points": 490},
     {"id": 14, "discipline": "Platform", "kategorie": "Jugend D", "result_min": 0, "result_max": 500, "max_points": 500},
     {"id": 15, "discipline": "Platform", "kategorie": "Elite", "result_min": 0, "result_max": 500, "max_points": 540},
+    # Synchro 1m
+    {"id": 16, "discipline": "1m Synchro", "kategorie": "Jugend A", "result_min": 0, "result_max": 500, "max_points": 460},
+    {"id": 17, "discipline": "1m Synchro", "kategorie": "Elite", "result_min": 0, "result_max": 500, "max_points": 510},
+    {"id": 18, "discipline": "1m Synchro Mixed", "kategorie": "Elite", "result_min": 0, "result_max": 500, "max_points": 500},
+    # Synchro 3m
+    {"id": 19, "discipline": "3m Synchro", "kategorie": "Jugend A", "result_min": 0, "result_max": 500, "max_points": 470},
+    {"id": 20, "discipline": "3m Synchro", "kategorie": "Elite", "result_min": 0, "result_max": 500, "max_points": 530},
+    {"id": 21, "discipline": "3m Synchro Mixed", "kategorie": "Elite", "result_min": 0, "result_max": 500, "max_points": 520},
+    # Synchro Platform
+    {"id": 22, "discipline": "Platform Synchro", "kategorie": "Elite", "result_min": 0, "result_max": 500, "max_points": 550},
+    {"id": 23, "discipline": "Platform Synchro Mixed", "kategorie": "Elite", "result_min": 0, "result_max": 500, "max_points": 540},
 ]
 
 
