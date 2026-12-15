@@ -29,12 +29,14 @@ export const PisteResultsPage: React.FC = () => {
     setIsLoading(true);
     setError('');
     try {
-      const [resultsData, athletesData] = await Promise.all([
+      const [resultsData, athletesRes] = await Promise.all([
         pisteService.getResults(),
         api.get('/people'),
       ]);
       setResults(resultsData);
-      setAthletes(athletesData.data || []);
+      // Handle both array and {data: array} response structures
+      const athletesArray = Array.isArray(athletesRes) ? athletesRes : (athletesRes.data || []);
+      setAthletes(athletesArray);
     } catch (err) {
       setError('Failed to load piste results');
       console.error(err);

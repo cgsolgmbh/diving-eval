@@ -89,9 +89,45 @@ export const AddSporttestForm: React.FC<AddSporttestFormProps> = ({
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
+
+    setFormData(prev => {
+      const updated = {
+        ...prev,
+        [name]: value === '' ? (name === 'pisteyear' ? new Date().getFullYear() : 0) :
+                name === 'pisteyear' ? parseInt(value) : parseFloat(value),
+      };
+
+      // Auto-fill test_name when pisteyear changes: "Pistetest 2027"
+      if (name === 'pisteyear' && updated.pisteyear) {
+        updated.test_name = `Pistetest ${updated.pisteyear}`;
+      }
+
+      return updated;
+    });
+  };
+
+  // Convert ISO date (YYYY-MM-DD) to Swiss format (DD.MM.YYYY)
+  const toSwissFormat = (isoDate: string): string => {
+    if (!isoDate) return '';
+    const [year, month, day] = isoDate.split('-');
+    return `${day}.${month}.${year}`;
+  };
+
+  // Convert Swiss format (DD.MM.YYYY) to ISO format (YYYY-MM-DD)
+  const toIsoFormat = (swissDate: string): string => {
+    if (!swissDate) return '';
+    const parts = swissDate.split('.');
+    if (parts.length !== 3) return '';
+    const [day, month, year] = parts;
+    return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  };
+
+  const handleDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const swissDate = e.target.value;
+    const isoDate = toIsoFormat(swissDate);
     setFormData(prev => ({
       ...prev,
-      [name]: value === '' ? 0 : parseFloat(value),
+      test_date: isoDate,
     }));
   };
 
@@ -168,13 +204,13 @@ export const AddSporttestForm: React.FC<AddSporttestFormProps> = ({
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Test Date *
+                Test Date * (dd.mm.yyyy)
               </label>
               <input
-                type="date"
-                name="test_date"
-                value={formData.test_date}
-                onChange={handleChange}
+                type="text"
+                placeholder="dd.mm.yyyy"
+                value={toSwissFormat(formData.test_date)}
+                onChange={handleDateChange}
                 className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-600"
               />
             </div>
