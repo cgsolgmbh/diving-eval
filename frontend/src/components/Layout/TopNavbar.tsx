@@ -51,7 +51,7 @@ const menus: NavMenu[] = [
     roles: ['admin', 'federation', 'club', 'athlete'],
     items: [
       { label: 'View All Competitions', href: '/competitions', roles: ['admin', 'federation', 'club', 'athlete'] },
-      { label: 'Create Competition', href: '/competitions/new', roles: ['admin', 'federation'] },
+      { label: 'Create Competition', href: '/competitions', roles: ['admin', 'federation'] },
       { label: 'Add Results', href: '/competitions/results/new', roles: ['admin', 'federation', 'club'] },
       { label: 'Edit Results', href: '/competitions/results/edit', roles: ['admin', 'federation', 'club'] },
     ],

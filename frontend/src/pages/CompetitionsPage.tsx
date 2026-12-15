@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { Competition, CompetitionResult } from '../types';
 import { api } from '../services/api';
 import { Plus, Search, Calendar, MapPin, Trophy, Loader } from 'lucide-react';
+import { AddCompetitionForm, CompetitionFormData } from '../components/Competitions/AddCompetitionForm';
 
 export const CompetitionsPage: React.FC = () => {
   const { hasRole } = useAuth();
@@ -14,6 +15,8 @@ export const CompetitionsPage: React.FC = () => {
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
   const [athleteSearch, setAthleteSearch] = useState('');
   const [showOnlyTop3, setShowOnlyTop3] = useState(false);
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -35,26 +38,40 @@ export const CompetitionsPage: React.FC = () => {
     }
   };
 
-  const pisteYears = Array.from(new Set(competitions.map(c => c.pisteyear))).sort((a, b) => b - a);
+  const handleAddCompetition = async (formData: CompetitionFormData) => {
+    setIsSubmitting(true);
+    try {
+      // TODO: Send to backend API
+      // const response = await api.post('/competitions', formData);
+      // For now, add to local state with mock ID
+      const newCompetition: Competition = {
+        id: Math.max(...competitions.map(c => c.id), 0) + 1,
+        name: formData.name,
+        location: formData.location,
+        year: new Date(formData.start_date).getFullYear(),
+        start_date: formData.start_date,
+        pisteyear: formData.pisteyear,
+        type: formData.type,
+        qual_regional: formData.qual_regional,
+        qual_national: formData.qual_national,
+        qual_jem: formData.qual_jem,
+        qual_em: formData.qual_em,
+        qual_wm: formData.qual_wm,
+        qual_piste: formData.qual_piste,
+        counts_for_piste: formData.qual_piste,
+      };
 
-  const filteredComps = useMemo(() => {
-    let filtered = competitions.filter(comp => {
-      const yearMatch = !selectedYear || comp.pisteyear === selectedYear;
-      const searchMatch = comp.name.toLowerCase().includes(searchTerm.toLowerCase());
-      return yearMatch && searchMatch;
-    });
-
-    // If Top3 filter is active, only show competitions that have at least 1 top3 result
-    if (showOnlyTop3) {
-      const top3CompIds = new Set<number>();
-      displayResults.forEach(r => {
-        top3CompIds.add(r.competition_id);
-      });
-      filtered = filtered.filter(comp => top3CompIds.has(comp.id));
+      setCompetitions([...competitions, newCompetition]);
+      setShowAddForm(false);
+    } catch (err) {
+      console.error('Failed to create competition:', err);
+      throw err;
+    } finally {
+      setIsSubmitting(false);
     }
+  };
 
-    return filtered;
-  }, [selectedYear, searchTerm, competitions, showOnlyTop3, displayResults]);
+  const pisteYears = Array.from(new Set(competitions.map(c => c.pisteyear))).sort((a, b) => b - a);
 
   const getTop3PerAthlete = (athleteId: number, pisteyear: number) => {
     const resultsInYear = results.filter(r => {
@@ -64,6 +81,7 @@ export const CompetitionsPage: React.FC = () => {
     return resultsInYear.sort((a, b) => b.percentage_to_limit - a.percentage_to_limit).slice(0, 3).map(r => r.id);
   };
 
+  // displayResults MUST be defined before filteredComps
   const displayResults = useMemo(() => {
     let filtered = results;
 
@@ -84,6 +102,25 @@ export const CompetitionsPage: React.FC = () => {
     return filtered;
   }, [results, athleteSearch, showOnlyTop3, selectedYear, competitions]);
 
+  const filteredComps = useMemo(() => {
+    let filtered = competitions.filter(comp => {
+      const yearMatch = !selectedYear || comp.pisteyear === selectedYear;
+      const searchMatch = comp.name.toLowerCase().includes(searchTerm.toLowerCase());
+      return yearMatch && searchMatch;
+    });
+
+    // If Top3 filter is active, only show competitions that have at least 1 top3 result
+    if (showOnlyTop3) {
+      const top3CompIds = new Set<number>();
+      displayResults.forEach(r => {
+        top3CompIds.add(r.competition_id);
+      });
+      filtered = filtered.filter(comp => top3CompIds.has(comp.id));
+    }
+
+    return filtered;
+  }, [selectedYear, searchTerm, competitions, showOnlyTop3, displayResults]);
+
   if (isLoading) {
     return (
       <MainLayout>
@@ -96,12 +133,21 @@ export const CompetitionsPage: React.FC = () => {
   }
 
   return (
-    <MainLayout>
+    <>
+      {showAddForm && (
+        <AddCompetitionForm
+          onSubmit={handleAddCompetition}
+          onCancel={() => setShowAddForm(false)}
+          isLoading={isSubmitting}
+        />
+      )}
+
+      <MainLayout>
       <div className="mb-8">
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-3xl font-bold text-gray-900">🏆 Competitions</h2>
           {hasRole('admin', 'federation') && (
-            <button className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg">
+            <button onClick={() => setShowAddForm(true)} className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">
               <Plus size={20} />
               Add
             </button>
@@ -203,5 +249,6 @@ export const CompetitionsPage: React.FC = () => {
         )}
       </div>
     </MainLayout>
+    </>
   );
 };
