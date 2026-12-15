@@ -1,21 +1,24 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { MainLayout } from '../components/Layout/MainLayout';
 import { useAuth } from '../context/AuthContext';
-import { Competition, CompetitionResult } from '../types';
+import { Competition, CompetitionResult, Person } from '../types';
 import { api } from '../services/api';
 import { Plus, Search, Calendar, MapPin, Trophy, Loader } from 'lucide-react';
 import { AddCompetitionForm, CompetitionFormData } from '../components/Competitions/AddCompetitionForm';
+import { AddCompetitionResultForm, CompetitionResultFormData } from '../components/Competitions/AddCompetitionResultForm';
 
 export const CompetitionsPage: React.FC = () => {
   const { hasRole } = useAuth();
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [results, setResults] = useState<CompetitionResult[]>([]);
+  const [athletes, setAthletes] = useState<Person[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
   const [athleteSearch, setAthleteSearch] = useState('');
   const [showOnlyTop3, setShowOnlyTop3] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showAddResultForm, setShowAddResultForm] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -25,12 +28,14 @@ export const CompetitionsPage: React.FC = () => {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [compsRes, resultsRes] = await Promise.all([
+      const [compsRes, resultsRes, athletesRes] = await Promise.all([
         api.get('/competitions'),
         api.get('/competition-results'),
+        api.get('/people'),
       ]);
       setCompetitions(compsRes.data || []);
       setResults(resultsRes.data || []);
+      setAthletes(athletesRes.data || []);
     } catch (err) {
       console.error('Failed to load data:', err);
     } finally {
@@ -65,6 +70,36 @@ export const CompetitionsPage: React.FC = () => {
       setShowAddForm(false);
     } catch (err) {
       console.error('Failed to create competition:', err);
+      throw err;
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAddResult = async (formData: CompetitionResultFormData) => {
+    setIsSubmitting(true);
+    try {
+      // TODO: Send to backend API
+      // const response = await api.post('/competition-results', formData);
+      // For now, add to local state with mock data
+      const athlete = athletes.find(a => a.id === formData.athlete_id);
+      const newResult: CompetitionResult = {
+        id: Math.max(...results.map(r => r.id), 0) + 1,
+        athlete_id: formData.athlete_id,
+        competition_id: formData.competition_id,
+        athlete_name: athlete ? `${athlete.first_name} ${athlete.last_name}` : 'Unknown',
+        discipline: formData.discipline,
+        kategorie: athlete?.category || 'Elite',
+        prefin: formData.prefin,
+        points: formData.points,
+        difficulty: formData.difficulty,
+        percentage_to_limit: 95.0, // TODO: Calculate from reference table
+      };
+
+      setResults([...results, newResult]);
+      setShowAddResultForm(false);
+    } catch (err) {
+      console.error('Failed to create result:', err);
       throw err;
     } finally {
       setIsSubmitting(false);
@@ -142,15 +177,31 @@ export const CompetitionsPage: React.FC = () => {
         />
       )}
 
+      {showAddResultForm && (
+        <AddCompetitionResultForm
+          competitions={competitions}
+          athletes={athletes}
+          onSubmit={handleAddResult}
+          onCancel={() => setShowAddResultForm(false)}
+          isLoading={isSubmitting}
+        />
+      )}
+
       <MainLayout>
       <div className="mb-8">
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-3xl font-bold text-gray-900">🏆 Competitions</h2>
           {hasRole('admin', 'federation') && (
-            <button onClick={() => setShowAddForm(true)} className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">
-              <Plus size={20} />
-              Add
-            </button>
+            <div className="flex gap-2">
+              <button onClick={() => setShowAddForm(true)} className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">
+                <Plus size={20} />
+                Add Competition
+              </button>
+              <button onClick={() => setShowAddResultForm(true)} className="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700">
+                <Plus size={20} />
+                Add Results
+              </button>
+            </div>
           )}
         </div>
 
