@@ -11,6 +11,22 @@ interface AddPersonFormProps {
 
 const PERSON_ROLES: PersonRole[] = ['Athlete', 'Coach', 'Judge', 'Chef of Sport', 'President', 'Club Contact'];
 
+// Convert ISO date (YYYY-MM-DD) to Swiss format (DD.MM.YYYY)
+const toSwissFormat = (isoDate: string): string => {
+  if (!isoDate) return '';
+  const [year, month, day] = isoDate.split('-');
+  return `${day}.${month}.${year}`;
+};
+
+// Convert Swiss format (DD.MM.YYYY) to ISO format (YYYY-MM-DD)
+const toIsoFormat = (swissDate: string): string => {
+  if (!swissDate) return '';
+  const parts = swissDate.split('.');
+  if (parts.length !== 3) return '';
+  const [day, month, year] = parts;
+  return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+};
+
 export const AddPersonForm = ({ onClose, onSuccess }: AddPersonFormProps) => {
   const [clubs, setClubs] = useState<Club[]>([]);
   const [loading, setLoading] = useState(false);
@@ -44,6 +60,12 @@ export const AddPersonForm = ({ onClose, onSuccess }: AddPersonFormProps) => {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handleDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const swissDate = e.target.value;
+    const isoDate = toIsoFormat(swissDate);
+    setFormData(prev => ({ ...prev, birth_date: isoDate }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -156,13 +178,13 @@ export const AddPersonForm = ({ onClose, onSuccess }: AddPersonFormProps) => {
 
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
-              Geburtsdatum
+              Geburtsdatum (dd.mm.yyyy)
             </label>
             <input
-              type="date"
-              name="birth_date"
-              value={formData.birth_date}
-              onChange={handleChange}
+              type="text"
+              placeholder="dd.mm.yyyy"
+              value={toSwissFormat(formData.birth_date)}
+              onChange={handleDateChange}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-blue-500"
             />
           </div>

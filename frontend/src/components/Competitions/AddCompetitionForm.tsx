@@ -21,6 +21,22 @@ export interface CompetitionFormData {
   qual_piste: boolean;
 }
 
+// Convert ISO date (YYYY-MM-DD) to Swiss format (DD.MM.YYYY)
+const toSwissFormat = (isoDate: string): string => {
+  if (!isoDate) return '';
+  const [year, month, day] = isoDate.split('-');
+  return `${day}.${month}.${year}`;
+};
+
+// Convert Swiss format (DD.MM.YYYY) to ISO format (YYYY-MM-DD)
+const toIsoFormat = (swissDate: string): string => {
+  if (!swissDate) return '';
+  const parts = swissDate.split('.');
+  if (parts.length !== 3) return '';
+  const [day, month, year] = parts;
+  return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+};
+
 export const AddCompetitionForm: React.FC<AddCompetitionFormProps> = ({
   onSubmit,
   onCancel,
@@ -77,6 +93,12 @@ export const AddCompetitionForm: React.FC<AddCompetitionFormProps> = ({
     }));
   };
 
+  const handleDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const swissDate = e.target.value;
+    const isoDate = toIsoFormat(swissDate);
+    setFormData(prev => ({ ...prev, start_date: isoDate }));
+  };
+
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
       <div className="bg-white rounded-lg shadow-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
@@ -126,13 +148,13 @@ export const AddCompetitionForm: React.FC<AddCompetitionFormProps> = ({
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Date *
+                Date * (dd.mm.yyyy)
               </label>
               <input
-                type="date"
-                name="start_date"
-                value={formData.start_date}
-                onChange={handleChange}
+                type="text"
+                placeholder="dd.mm.yyyy"
+                value={toSwissFormat(formData.start_date)}
+                onChange={handleDateChange}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
