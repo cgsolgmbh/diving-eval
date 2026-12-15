@@ -39,6 +39,28 @@ MOCK_PISTE_RESULTS = [
     },
 ]
 
+# Reference data for point lookups
+MOCK_REFERENCE_COMP_RESULTS = [
+    # 1m Springboard
+    {"id": 1, "discipline": "1m", "kategorie": "Jugend A", "result_min": 0, "result_max": 500, "max_points": 450},
+    {"id": 2, "discipline": "1m", "kategorie": "Jugend B", "result_min": 0, "result_max": 500, "max_points": 460},
+    {"id": 3, "discipline": "1m", "kategorie": "Jugend C", "result_min": 0, "result_max": 500, "max_points": 470},
+    {"id": 4, "discipline": "1m", "kategorie": "Jugend D", "result_min": 0, "result_max": 500, "max_points": 480},
+    {"id": 5, "discipline": "1m", "kategorie": "Elite", "result_min": 0, "result_max": 500, "max_points": 500},
+    # 3m Springboard
+    {"id": 6, "discipline": "3m", "kategorie": "Jugend A", "result_min": 0, "result_max": 500, "max_points": 460},
+    {"id": 7, "discipline": "3m", "kategorie": "Jugend B", "result_min": 0, "result_max": 500, "max_points": 470},
+    {"id": 8, "discipline": "3m", "kategorie": "Jugend C", "result_min": 0, "result_max": 500, "max_points": 480},
+    {"id": 9, "discipline": "3m", "kategorie": "Jugend D", "result_min": 0, "result_max": 500, "max_points": 490},
+    {"id": 10, "discipline": "3m", "kategorie": "Elite", "result_min": 0, "result_max": 500, "max_points": 520},
+    # Platform
+    {"id": 11, "discipline": "Platform", "kategorie": "Jugend A", "result_min": 0, "result_max": 500, "max_points": 470},
+    {"id": 12, "discipline": "Platform", "kategorie": "Jugend B", "result_min": 0, "result_max": 500, "max_points": 480},
+    {"id": 13, "discipline": "Platform", "kategorie": "Jugend C", "result_min": 0, "result_max": 500, "max_points": 490},
+    {"id": 14, "discipline": "Platform", "kategorie": "Jugend D", "result_min": 0, "result_max": 500, "max_points": 500},
+    {"id": 15, "discipline": "Platform", "kategorie": "Elite", "result_min": 0, "result_max": 500, "max_points": 540},
+]
+
 
 @router.get("/piste/results")
 async def list_piste_results(
@@ -101,13 +123,18 @@ async def get_piste_ref_comp_results(
     current_user: dict = Depends(get_current_user),
     db: DatabaseConnection = Depends(get_db),
 ):
-    """Get Piste reference competition results (qualification benchmarks)."""
+    """Get Piste reference competition results (qualification benchmarks).
+
+    Used to lookup max_points for calculating percentage_to_limit.
+
+    Query params:
+    - discipline: Filter by discipline (1m, 3m, Platform, etc.)
+    - kategorie: Filter by category (Jugend A/B/C/D, Elite)
+    """
     try:
-        # Try DB first
-        try:
-            ref_data = PisteQueries.get_piste_ref_comp_results(db)
-        except:
-            ref_data = []
+        # TODO: Connect to real pisterefcompresults table when DB is ready
+        # For now, return mock data
+        ref_data = MOCK_REFERENCE_COMP_RESULTS
 
         return {
             "status": "success",

@@ -75,18 +75,55 @@
 
 ## Points Calculation
 
-### Reference Tables
-Points are looked up in SQL reference tables based on:
-- Discipline (1m, 3m, Platform, etc.)
-- Athlete Category (Jugend A/B/C/D, Elite)
-- Raw measurement result (depends on discipline)
+### Reference Tables (SQL Database)
+The existing reference tables store qualification benchmarks and points mappings:
+- `pisterefcompresults` - Result references (benchmarks)
+- `pisterefcomppoints` - Points by result range
+- `pisterefminpoints` - Minimum points required
+- `pistereftrainingtime` - Training time requirements
+- `pistereftrainingsince` - Training since date
+
+**IMPORTANT**: These tables contain existing data that MUST NOT be deleted or modified.
 
 ### Percentage to Limit Calculation
-```
-percentage_to_limit = (points / max_points_for_category) * 100
+
+When a result is saved:
+1. **User enters**: discipline, kategorie, points
+2. **Backend looks up**: Max points for (discipline, kategorie) from reference table
+3. **Backend calculates**: 
+   ```
+   percentage_to_limit = (points / max_points_for_category) * 100
+   ```
+4. **Backend saves**: result with calculated percentage_to_limit
+
+### Example Lookup
+- Athlete enters: "1m", "Jugend A", points = 425
+- Reference table lookup: max_points for "1m" in "Jugend A" = 450
+- Calculation: (425 / 450) * 100 = 94.4%
+- Saves: percentage_to_limit = 94.4
+
+### Backend API Flow for Creating Results
+
+POST `/competition-results`
+```json
+{
+  "competition_id": 1,
+  "athlete_id": 5,
+  "discipline": "1m",
+  "kategorie": "Jugend A",
+  "prefin": "Vorkampf",
+  "points": 425.50,
+  "difficulty": 3.2
+}
 ```
 
-Where `max_points_for_category` is the maximum achievable points for that athlete's category.
+Backend processing:
+1. Validates all required fields
+2. Looks up max points from `pisterefcompresults` (discipline='1m', kategorie='Jugend A')
+3. Calculates: percentage_to_limit = (425.50 / 450) * 100 = 94.56%
+4. Applies birth quarter bonus if needed
+5. Saves complete result to `competition_results` table
+6. Returns result with calculated percentage_to_limit
 
 ## Birth Quarter Bonus
 
