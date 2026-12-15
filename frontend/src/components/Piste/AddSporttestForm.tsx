@@ -39,7 +39,7 @@ export const AddSporttestForm: React.FC<AddSporttestFormProps> = ({
 }) => {
   const [formData, setFormData] = useState<SporttestFormData>({
     athlete_id: athletes.length > 0 ? athletes[0].id : 0,
-    test_name: '',
+    test_name: `Pistetest ${new Date().getFullYear()}`,
     pisteyear: new Date().getFullYear(),
     test_date: new Date().toISOString().split('T')[0],
     bodysize: 0,
