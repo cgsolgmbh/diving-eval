@@ -63,4 +63,23 @@
 
 ---
 
+## v3: Datenbank-Admin-Zugriff & Schema-Änderungen (Stand 2026-12-19)
+
+- Das `sqladmin`-Passwort ist unbekannt; die Kopie im Key Vault (`kv-skthun-deval-prod/SqlAdminPassword`) ist veraltet.
+- Stattdessen ist `admin@skthun.onmicrosoft.com` als **Entra-ID-Administrator** des Servers
+  `sql-skthun-divingeval-prod` (RG `rg-divingeval-prod-chn`, Subscription „Diving Evaluation Subscription 001") eingetragen.
+- Schema-Skripte (DDL) ausführen:
+  - **Azure-Portal** → SQL-Datenbank → Query editor → Anmeldung mit dem Microsoft-Konto (Entra), oder
+  - **Lokal mit Token** (pyodbc ist im `backend/venv` installiert):
+    ```bash
+    az account set --subscription "Diving Evaluation Subscription 001"
+    az account get-access-token --resource https://database.windows.net/ --query accessToken -o tsv
+    # Token als SQL_COPT_SS_ACCESS_TOKEN (1256) an pyodbc.connect(..., attrs_before={1256: token_struct}) übergeben
+    ```
+- Der App-Benutzer `appsvc_user` ist `db_datareader` + `db_datawriter` und bekommt Rechte auf neue Tabellen automatisch, darf aber selbst keine Tabellen anlegen.
+- Bisherige v3-Skripte: `sqltables/create_people_v3.sql` (people, people_roles, judges, judge_evaluations – idempotent, rein additiv, ausgeführt am 2026-12-19).
+- Reservierte Wörter beachten: Spalten nicht `percent` o. ä. nennen (→ `percent_achieved`).
+
+---
+
 _Für Rückfragen oder Anpassungen einfach melden!_

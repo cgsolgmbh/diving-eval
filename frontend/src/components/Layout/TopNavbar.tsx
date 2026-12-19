@@ -27,8 +27,7 @@ const menus: NavMenu[] = [
     roles: ['admin', 'federation', 'club', 'athlete'],
     items: [
       { label: 'View All People', href: '/people', roles: ['admin', 'federation', 'club'] },
-      { label: 'Add Person', href: '/people/new', roles: ['admin', 'federation', 'club'] },
-      { label: 'Edit Person', href: '/people/edit', roles: ['admin', 'federation', 'club'] },
+      { label: 'Add Person', href: '/people/new', roles: ['admin'] },
       { label: 'Manage Clubs', href: '/clubs', roles: ['admin', 'federation'] },
       { label: 'Import People', href: '/people/import', roles: ['admin', 'federation'] },
       { label: 'My Profile', href: '/people/me', roles: ['athlete'] },
@@ -62,9 +61,7 @@ const menus: NavMenu[] = [
     roles: ['admin', 'federation', 'club'],
     items: [
       { label: 'All Judges', href: '/judges', roles: ['admin', 'federation'] },
-      { label: 'Add Judge', href: '/judges/new', roles: ['admin', 'federation'] },
-      { label: 'Judge Status', href: '/judges/status', roles: ['admin', 'federation'] },
-      { label: 'Training Records', href: '/judges/training', roles: ['admin', 'federation'] },
+      { label: 'Add Judge', href: '/people/new?role=Judge', roles: ['admin'] },
     ],
   },
   {

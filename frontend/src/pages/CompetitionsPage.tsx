@@ -1,25 +1,35 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { MainLayout } from '../components/Layout/MainLayout';
 import { useAuth } from '../context/AuthContext';
-import { Competition, CompetitionResult, Person } from '../types';
+import { Competition, CompetitionResult } from '../types';
 import { api } from '../services/api';
-import { Plus, Search, Calendar, MapPin, Trophy, Loader } from 'lucide-react';
+import { formatSwissDate } from '../utils/date';
+import { Plus, Calendar, Trophy, Loader, Pencil, Trash2, X } from 'lucide-react';
 import { AddCompetitionForm, CompetitionFormData } from '../components/Competitions/AddCompetitionForm';
-import { AddCompetitionResultForm, CompetitionResultFormData } from '../components/Competitions/AddCompetitionResultForm';
-import { EditCompetitionResultsPanel } from '../components/Competitions/EditCompetitionResultsPanel';
+
+interface ListResponse<T> {
+  status: string;
+  count: number;
+  data: T[];
+}
+
+const errorText = (err: any, fallback: string) => err?.response?.data?.detail || err?.message || fallback;
+
+const pct = (value?: number | null) => (value == null ? '-' : `${value.toFixed(1)}%`);
 
 export const CompetitionsPage: React.FC = () => {
   const { hasRole } = useAuth();
+  const isAdmin = hasRole('admin');
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [results, setResults] = useState<CompetitionResult[]>([]);
-  const [athletes, setAthletes] = useState<Person[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
   const [athleteSearch, setAthleteSearch] = useState('');
   const [showOnlyTop3, setShowOnlyTop3] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
-  const [showAddResultForm, setShowAddResultForm] = useState(false);
+  const [editingCompetition, setEditingCompetition] = useState<Competition | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -28,17 +38,22 @@ export const CompetitionsPage: React.FC = () => {
 
   const loadData = async () => {
     setIsLoading(true);
+    setError('');
     try {
-      const [compsRes, resultsRes, athletesRes] = await Promise.all([
-        api.get('/competitions'),
-        api.get('/competition-results'),
-        api.get('/people'),
+      const [compsRes, resultsRes] = await Promise.all([
+        api.get<ListResponse<Competition>>('/competitions'),
+        api.get<ListResponse<CompetitionResult>>('/competition-results'),
       ]);
-      setCompetitions(compsRes.data || []);
+      const comps = compsRes.data || [];
+      setCompetitions(comps);
       setResults(resultsRes.data || []);
-      setAthletes(athletesRes.data || []);
-    } catch (err) {
+      // Default to the most recent piste year so the page stays fast and relevant
+      if (selectedYear === null && comps.length > 0) {
+        setSelectedYear(Math.max(...comps.map(c => c.pisteyear || 0)));
+      }
+    } catch (err: any) {
       console.error('Failed to load data:', err);
+      setError(errorText(err, 'Could not load competitions'));
     } finally {
       setIsLoading(false);
     }
@@ -47,148 +62,118 @@ export const CompetitionsPage: React.FC = () => {
   const handleAddCompetition = async (formData: CompetitionFormData) => {
     setIsSubmitting(true);
     try {
-      // TODO: Send to backend API
-      // const response = await api.post('/competitions', formData);
-      // For now, add to local state with mock ID
-      const newCompetition: Competition = {
-        id: Math.max(...competitions.map(c => c.id), 0) + 1,
-        name: formData.name,
-        location: formData.location,
-        year: new Date(formData.start_date).getFullYear(),
-        start_date: formData.start_date,
-        pisteyear: formData.pisteyear,
-        type: formData.type,
-        qual_regional: formData.qual_regional,
-        qual_national: formData.qual_national,
-        qual_jem: formData.qual_jem,
-        qual_em: formData.qual_em,
-        qual_wm: formData.qual_wm,
-        qual_piste: formData.qual_piste,
-        counts_for_piste: formData.qual_piste,
-      };
-
-      setCompetitions([...competitions, newCompetition]);
+      const res = await api.post<{ data: Competition }>('/competitions', formData);
+      setCompetitions(prev => [res.data, ...prev]);
       setShowAddForm(false);
-    } catch (err) {
-      console.error('Failed to create competition:', err);
-      throw err;
+      setSelectedYear(res.data.pisteyear);
+    } catch (err: any) {
+      throw new Error(errorText(err, 'Failed to create competition'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleAddResult = async (formData: CompetitionResultFormData) => {
+  const handleEditCompetition = async (formData: CompetitionFormData) => {
+    if (!editingCompetition) return;
     setIsSubmitting(true);
     try {
-      // TODO: Send to backend API
-      // const response = await api.post('/competition-results', formData);
-      // For now, add to local state with mock data
-      const athlete = athletes.find(a => a.id === formData.athlete_id);
-      const newResult: CompetitionResult = {
-        id: Math.max(...results.map(r => r.id), 0) + 1,
-        athlete_id: formData.athlete_id,
-        competition_id: formData.competition_id,
-        athlete_name: athlete ? `${athlete.first_name} ${athlete.last_name}` : 'Unknown',
-        discipline: formData.discipline,
-        kategorie: formData.kategorie,
-        prefin: formData.prefin,
-        points: formData.points,
-        difficulty: formData.difficulty,
-        percentage_to_limit: 95.0, // TODO: Calculate from reference table
-      };
-
-      setResults([...results, newResult]);
-      setShowAddResultForm(false);
-    } catch (err) {
-      console.error('Failed to create result:', err);
-      throw err;
+      const res = await api.put<{ data: Competition }>(`/competitions/${editingCompetition.id}`, formData);
+      setCompetitions(prev => prev.map(c => (c.id === res.data.id ? res.data : c)));
+      // Results are linked by name – reflect a rename locally
+      if (editingCompetition.name !== res.data.name) {
+        setResults(prev => prev.map(r => (r.competition_id === res.data.id ? { ...r, competition_name: res.data.name } : r)));
+      }
+      setEditingCompetition(null);
+    } catch (err: any) {
+      throw new Error(errorText(err, 'Failed to update competition'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleUpdateResult = async (updatedResult: CompetitionResult) => {
+  const handleDeleteCompetition = async (comp: Competition) => {
+    const linked = results.filter(r => r.competition_id === comp.id).length;
+    if (linked > 0) {
+      setError(`Cannot delete "${comp.name}": ${linked} result(s) are linked to it.`);
+      return;
+    }
+    if (!confirm(`Delete competition "${comp.name}" (${formatSwissDate(comp.start_date)})?`)) return;
+    setError('');
     try {
-      // TODO: Send to backend API
-      // await api.put(`/competition-results/${updatedResult.id}`, updatedResult);
-
-      // For now, update local state
-      setResults(results.map(r => r.id === updatedResult.id ? updatedResult : r));
-    } catch (err) {
-      console.error('Failed to update result:', err);
-      throw err;
+      await api.delete(`/competitions/${comp.id}`);
+      setCompetitions(prev => prev.filter(c => c.id !== comp.id));
+    } catch (err: any) {
+      setError(errorText(err, 'Failed to delete competition'));
     }
   };
 
-  const handleDeleteResult = async (resultId: number) => {
-    try {
-      // TODO: Send to backend API
-      // await api.delete(`/competition-results/${resultId}`);
+  const pisteYears = useMemo(
+    () => Array.from(new Set(competitions.map(c => c.pisteyear).filter(Boolean))).sort((a, b) => b - a),
+    [competitions]
+  );
 
-      // For now, update local state
-      setResults(results.filter(r => r.id !== resultId));
-    } catch (err) {
-      console.error('Failed to delete result:', err);
-      throw err;
-    }
-  };
+  const competitionById = useMemo(() => new Map(competitions.map(c => [c.id, c])), [competitions]);
 
-  const pisteYears = Array.from(new Set(competitions.map(c => c.pisteyear))).sort((a, b) => b - a);
-
-  const getTop3PerAthlete = (athleteId: number, pisteyear: number) => {
-    const resultsInYear = results.filter(r => {
-      const comp = competitions.find(c => c.id === r.competition_id);
-      return r.athlete_id === athleteId && comp?.pisteyear === pisteyear && comp?.counts_for_piste;
+  // Top3 per athlete (by name, since some results belong to athletes no longer in the athletes table)
+  const top3ResultIds = useMemo(() => {
+    if (!showOnlyTop3 || !selectedYear) return null;
+    const perAthlete = new Map<string, CompetitionResult[]>();
+    results.forEach(r => {
+      const comp = r.competition_id != null ? competitionById.get(r.competition_id) : undefined;
+      if (!comp || comp.pisteyear !== selectedYear || !comp.counts_for_piste) return;
+      const key = r.athlete_name.toLowerCase();
+      if (!perAthlete.has(key)) perAthlete.set(key, []);
+      perAthlete.get(key)!.push(r);
     });
-    return resultsInYear.sort((a, b) => b.percentage_to_limit - a.percentage_to_limit).slice(0, 3).map(r => r.id);
-  };
+    const ids = new Set<number>();
+    perAthlete.forEach(list => {
+      list
+        .sort((a, b) => b.percentage_to_limit - a.percentage_to_limit)
+        .slice(0, 3)
+        .forEach(r => ids.add(r.id));
+    });
+    return ids;
+  }, [results, competitionById, showOnlyTop3, selectedYear]);
 
-  // displayResults MUST be defined before filteredComps
   const displayResults = useMemo(() => {
     let filtered = results;
-
     if (athleteSearch) {
-      filtered = filtered.filter(r => r.athlete_name.toLowerCase().includes(athleteSearch.toLowerCase()));
+      const term = athleteSearch.toLowerCase();
+      filtered = filtered.filter(r => r.athlete_name.toLowerCase().includes(term));
     }
-
-    // Top3 filter: only works with a specific year selected
-    if (showOnlyTop3 && selectedYear) {
-      const top3Ids = new Set<number>();
-      const athleteIds = Array.from(new Set(filtered.map(r => r.athlete_id)));
-      athleteIds.forEach(id => {
-        getTop3PerAthlete(id, selectedYear).forEach(rid => top3Ids.add(rid));
-      });
-      filtered = filtered.filter(r => top3Ids.has(r.id));
+    if (top3ResultIds) {
+      filtered = filtered.filter(r => top3ResultIds.has(r.id));
     }
-
     return filtered;
-  }, [results, athleteSearch, showOnlyTop3, selectedYear, competitions]);
+  }, [results, athleteSearch, top3ResultIds]);
+
+  const resultsByCompetition = useMemo(() => {
+    const map = new Map<number, CompetitionResult[]>();
+    displayResults.forEach(r => {
+      if (r.competition_id == null) return;
+      if (!map.has(r.competition_id)) map.set(r.competition_id, []);
+      map.get(r.competition_id)!.push(r);
+    });
+    return map;
+  }, [displayResults]);
 
   const filteredComps = useMemo(() => {
-    let filtered = competitions.filter(comp => {
-      const yearMatch = !selectedYear || comp.pisteyear === selectedYear;
-      const searchMatch = comp.name.toLowerCase().includes(searchTerm.toLowerCase());
-      return yearMatch && searchMatch;
+    const term = searchTerm.toLowerCase();
+    return competitions.filter(comp => {
+      if (selectedYear && comp.pisteyear !== selectedYear) return false;
+      if (term && !comp.name.toLowerCase().includes(term)) return false;
+      // With an athlete search or Top3 active, only show competitions that still have results
+      if ((athleteSearch || showOnlyTop3) && !(resultsByCompetition.get(comp.id)?.length)) return false;
+      return true;
     });
-
-    // If Top3 filter is active, only show competitions that have at least 1 top3 result
-    if (showOnlyTop3) {
-      const top3CompIds = new Set<number>();
-      displayResults.forEach(r => {
-        top3CompIds.add(r.competition_id);
-      });
-      filtered = filtered.filter(comp => top3CompIds.has(comp.id));
-    }
-
-    return filtered;
-  }, [selectedYear, searchTerm, competitions, showOnlyTop3, displayResults]);
+  }, [competitions, selectedYear, searchTerm, athleteSearch, showOnlyTop3, resultsByCompetition]);
 
   if (isLoading) {
     return (
       <MainLayout>
         <div className="text-center py-12">
           <Loader className="animate-spin mx-auto mb-4" size={32} />
-          <p>Loading...</p>
+          <p>Loading competitions...</p>
         </div>
       </MainLayout>
     );
@@ -204,141 +189,165 @@ export const CompetitionsPage: React.FC = () => {
         />
       )}
 
-      {showAddResultForm && (
-        <AddCompetitionResultForm
-          competitions={competitions}
-          athletes={athletes}
-          onSubmit={handleAddResult}
-          onCancel={() => setShowAddResultForm(false)}
+      {editingCompetition && (
+        <AddCompetitionForm
+          competition={editingCompetition}
+          onSubmit={handleEditCompetition}
+          onCancel={() => setEditingCompetition(null)}
           isLoading={isSubmitting}
         />
       )}
 
       <MainLayout>
-      <div className="mb-8">
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="text-3xl font-bold text-gray-900">🏆 Competitions</h2>
-          {hasRole('admin', 'federation') && (
-            <div className="flex gap-2">
+        <div className="mb-8">
+          <div className="flex justify-between items-center mb-6">
+            <div>
+              <h2 className="text-3xl font-bold text-gray-900">🏆 Competitions</h2>
+              <p className="text-gray-600 mt-1">{competitions.length} competitions, {results.length} results</p>
+            </div>
+            {isAdmin && (
               <button onClick={() => setShowAddForm(true)} className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">
                 <Plus size={20} />
-                Add Competition
+                New Competition
               </button>
-              <button onClick={() => setShowAddResultForm(true)} className="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700">
-                <Plus size={20} />
-                Add Results
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">Piste year</label>
+              <div className="flex gap-2 flex-wrap">
+                <button onClick={() => setSelectedYear(null)} className={`px-3 py-2 rounded text-sm ${!selectedYear ? 'bg-blue-600 text-white' : 'bg-gray-200'}`}>All</button>
+                {pisteYears.map(year => (
+                  <button key={year} onClick={() => setSelectedYear(year)} className={`px-3 py-2 rounded text-sm ${selectedYear === year ? 'bg-blue-600 text-white' : 'bg-gray-200'}`}>{year}</button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">Search competition</label>
+              <input type="text" placeholder="Search..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="w-full px-3 py-2 border rounded-md" />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">Search athlete</label>
+              <input type="text" placeholder="Name..." value={athleteSearch} onChange={(e) => setAthleteSearch(e.target.value)} className="w-full px-3 py-2 border rounded-md" />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">&nbsp;</label>
+              <button onClick={() => setShowOnlyTop3(!showOnlyTop3)} className={`w-full px-3 py-2 rounded font-medium ${showOnlyTop3 ? 'bg-yellow-500 text-white' : 'bg-gray-200'}`}>
+                {showOnlyTop3 ? '🏆 Top3 only' : 'All results'}
               </button>
             </div>
+          </div>
+        </div>
+
+        {error && (
+          <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded mb-6 flex justify-between items-center">
+            <span>{error}</span>
+            <button onClick={() => setError('')} className="text-red-700 hover:text-red-900"><X size={16} /></button>
+          </div>
+        )}
+
+        {showOnlyTop3 && !selectedYear && (
+          <div className="bg-yellow-50 border-l-4 border-yellow-400 p-4 mb-6 text-yellow-700">
+            <p className="font-medium">💡 The Top3 filter needs a piste year</p>
+            <p className="text-sm">Select a year above to see each athlete's best three results of competitions that count for Piste.</p>
+          </div>
+        )}
+
+        <div className="space-y-6">
+          {filteredComps.length === 0 ? (
+            <div className="text-center py-12 bg-gray-50 rounded-lg">
+              <p className="text-gray-600">No competitions found</p>
+            </div>
+          ) : (
+            filteredComps.map(comp => {
+              const compResults = resultsByCompetition.get(comp.id) || [];
+              const totalResults = results.filter(r => r.competition_id === comp.id).length;
+              return (
+                <div key={comp.id} className="bg-white rounded-lg shadow p-6">
+                  <div className="flex justify-between items-start gap-4">
+                    <div>
+                      <h3 className="text-lg font-bold mb-2">{comp.name}</h3>
+                      <div className="flex flex-wrap gap-3 text-sm text-gray-600 mb-4 items-center">
+                        <span><Calendar size={14} className="inline mr-1" />{formatSwissDate(comp.start_date)}</span>
+                        <span className="px-2 py-1 rounded text-xs bg-blue-100 text-blue-800">{comp.type || '-'}</span>
+                        <span className="px-2 py-1 rounded text-xs bg-gray-100 text-gray-700">Piste year {comp.pisteyear}</span>
+                        <span className={`px-2 py-1 rounded text-xs ${comp.counts_for_piste ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-500'}`}>
+                          {comp.counts_for_piste ? '✓ counts for Piste' : '○ not for Piste'}
+                        </span>
+                        {comp.qual_regional && <span className="px-2 py-1 rounded text-xs bg-gray-100">Regional</span>}
+                        {comp.qual_national && <span className="px-2 py-1 rounded text-xs bg-gray-100">National</span>}
+                        {comp.qual_jem && <span className="px-2 py-1 rounded text-xs bg-gray-100">JEM</span>}
+                        {comp.qual_em && <span className="px-2 py-1 rounded text-xs bg-gray-100">EM</span>}
+                        {comp.qual_wm && <span className="px-2 py-1 rounded text-xs bg-gray-100">WM</span>}
+                        <span className="text-gray-400"><Trophy size={14} className="inline mr-1" />{totalResults} results</span>
+                      </div>
+                    </div>
+                    {isAdmin && (
+                      <div className="flex gap-1 shrink-0">
+                        <button onClick={() => setEditingCompetition(comp)} title="Edit competition" className="p-2 rounded hover:bg-blue-100 text-blue-600">
+                          <Pencil size={16} />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteCompetition(comp)}
+                          title={totalResults > 0 ? 'Cannot delete: results are linked' : 'Delete competition'}
+                          disabled={totalResults > 0}
+                          className="p-2 rounded hover:bg-red-100 text-red-600 disabled:opacity-30 disabled:hover:bg-transparent"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {compResults.length > 0 ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead className="bg-gray-50 border-b">
+                          <tr>
+                            <th className="px-3 py-2 text-left">Athlete</th>
+                            <th className="px-3 py-2 text-left">Discipline</th>
+                            <th className="px-3 py-2 text-left">Category</th>
+                            <th className="px-3 py-2 text-left">Round</th>
+                            <th className="px-3 py-2 text-right">Points</th>
+                            <th className="px-3 py-2 text-right">Ø / dive</th>
+                            <th className="px-3 py-2 text-right">% JEM</th>
+                            <th className="px-3 py-2 text-right">% EM</th>
+                            <th className="px-3 py-2 text-right">% WM</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {compResults.map(r => (
+                            <tr key={r.id} className={`border-b last:border-0 ${top3ResultIds ? 'bg-yellow-50' : 'hover:bg-gray-50'}`}>
+                              <td className="px-3 py-2 font-medium">
+                                {r.athlete_name}
+                                {r.athlete_id == null && <span className="ml-1 text-xs text-gray-400" title="Athlete no longer in the athletes table">(no athlete record)</span>}
+                              </td>
+                              <td className="px-3 py-2">{r.discipline}</td>
+                              <td className="px-3 py-2">{r.kategorie}</td>
+                              <td className="px-3 py-2">{r.prefin}</td>
+                              <td className="px-3 py-2 text-right font-semibold">{r.points != null ? r.points.toFixed(2) : '-'}</td>
+                              <td className="px-3 py-2 text-right text-gray-600">{r.average_points != null ? r.average_points.toFixed(2) : '-'}</td>
+                              <td className={`px-3 py-2 text-right ${r.jem === 'yes' ? 'font-bold text-green-700' : ''}`}>{pct(r.jem_pct)}</td>
+                              <td className={`px-3 py-2 text-right ${r.em === 'yes' ? 'font-bold text-green-700' : ''}`}>{pct(r.em_pct)}</td>
+                              <td className={`px-3 py-2 text-right ${r.wm === 'yes' ? 'font-bold text-green-700' : ''}`}>{pct(r.wm_pct)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="text-gray-500 text-sm">No results{athleteSearch ? ' for this athlete' : ''}</p>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Year</label>
-            <div className="flex gap-2 flex-wrap">
-              <button onClick={() => setSelectedYear(null)} className={`px-3 py-2 rounded text-sm ${!selectedYear ? 'bg-blue-600 text-white' : 'bg-gray-200'}`}>All</button>
-              {pisteYears.map(year => (
-                <button key={year} onClick={() => setSelectedYear(year)} className={`px-3 py-2 rounded text-sm ${selectedYear === year ? 'bg-blue-600 text-white' : 'bg-gray-200'}`}>{year}</button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Search Competition</label>
-            <input type="text" placeholder="Search..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="w-full px-3 py-2 border rounded-md" />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Search Athlete</label>
-            <input type="text" placeholder="Name..." value={athleteSearch} onChange={(e) => setAthleteSearch(e.target.value)} className="w-full px-3 py-2 border rounded-md" />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">&nbsp;</label>
-            <button onClick={() => setShowOnlyTop3(!showOnlyTop3)} className={`w-full px-3 py-2 rounded font-medium ${showOnlyTop3 ? 'bg-yellow-500 text-white' : 'bg-gray-200'}`}>
-              {showOnlyTop3 ? '🏆 Top3 Only' : 'All Results'}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Top3 Warning */}
-      {showOnlyTop3 && !selectedYear && (
-        <div className="bg-yellow-50 border-l-4 border-yellow-400 p-4 mb-6">
-          <div className="flex">
-            <div className="text-yellow-700">
-              <p className="font-medium">💡 Top3 Filter requires a year selection</p>
-              <p className="text-sm">Please select a specific year (2026, 2027, etc.) to see Top3 results</p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="space-y-6">
-        {filteredComps.length === 0 ? (
-          <div className="text-center py-12 bg-gray-50 rounded-lg">
-            <p className="text-gray-600">No competitions found</p>
-          </div>
-        ) : (
-          filteredComps.map(comp => {
-            const compResults = displayResults.filter(r => r.competition_id === comp.id);
-            return (
-              <div key={comp.id} className="bg-white rounded-lg shadow p-6">
-                <h3 className="text-lg font-bold mb-2">{comp.name}</h3>
-                <div className="flex gap-4 text-sm text-gray-600 mb-4">
-                  <span><Calendar size={14} className="inline" /> {new Date(comp.start_date).toLocaleDateString()}</span>
-                  <span><MapPin size={14} className="inline" /> {comp.location}</span>
-                  <span className={`px-2 py-1 rounded text-xs ${comp.counts_for_piste ? 'bg-green-100 text-green-800' : 'bg-gray-100'}`}>
-                    {comp.counts_for_piste ? '✓ Piste' : '○ Demo'}
-                  </span>
-                </div>
-
-                {compResults.length > 0 ? (
-                  <table className="w-full text-sm">
-                    <thead className="bg-gray-50 border-b">
-                      <tr>
-                        <th className="px-4 py-2 text-left">Athlete</th>
-                        <th className="px-4 py-2 text-left">Discipline</th>
-                        <th className="px-4 py-2 text-left">Category</th>
-                        <th className="px-4 py-2 text-left">PreFin</th>
-                        <th className="px-4 py-2 text-right">Points</th>
-                        <th className="px-4 py-2 text-right">% JEM</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {compResults.map(r => (
-                        <tr key={r.id} className={showOnlyTop3 ? 'bg-yellow-50' : ''}>
-                          <td className="px-4 py-3">{r.athlete_name}</td>
-                          <td className="px-4 py-3 text-sm">{r.discipline}</td>
-                          <td className="px-4 py-3 text-sm">{r.kategorie}</td>
-                          <td className="px-4 py-3 text-sm">{r.prefin}</td>
-                          <td className="px-4 py-3 text-right font-semibold">{r.points}</td>
-                          <td className="px-4 py-3 text-right"><span className="font-bold">{r.percentage_to_limit.toFixed(1)}%</span></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <p className="text-gray-600 text-sm">No results {athleteSearch ? 'for this athlete' : ''}</p>
-                )}
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      {/* Edit Results Panel (Admin Only) */}
-      {hasRole('admin') && (
-        <EditCompetitionResultsPanel
-          competitions={competitions}
-          results={results}
-          athletes={athletes}
-          onUpdateResult={handleUpdateResult}
-          onDeleteResult={handleDeleteResult}
-          isLoading={isSubmitting}
-        />
-      )}
-    </MainLayout>
+      </MainLayout>
     </>
   );
 };

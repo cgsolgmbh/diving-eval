@@ -127,7 +127,8 @@ source venv/bin/activate  # or: venv\Scripts\activate on Windows
 pip install -r requirements.txt
 python -m uvicorn app.main:app --reload
 ```
-Runs on: http://localhost:8000
+Runs on: http://127.0.0.1:8000 (Swagger: /docs). DB credentials in `backend/.env`
+(`DB_USER=appsvc_user`, same as the v2 app – see `.streamlit/secrets.toml`).
 
 #### Frontend
 ```bash
@@ -135,7 +136,11 @@ cd frontend
 npm install
 npm run dev
 ```
-Runs on: http://localhost:5173
+Runs on: http://localhost:5173. `frontend/.env` points the API to `http://127.0.0.1:8000/api`
+(explicit IPv4 – Vite listens on `::1`, uvicorn on `127.0.0.1`).
+
+Login (mock): any e-mail, any password; role from the e-mail (`admin@example.com` → admin,
+`federation@…` → federation, otherwise athlete).
 
 ### Deployment
 ```bash
@@ -145,14 +150,18 @@ Runs on: http://localhost:5173
 
 ---
 
-## Database (Unchanged from v2)
-- Keep all existing SQL tables
-- Same scoring logic
-- Use SQLAlchemy ORM to query (type-safe)
-- No migration needed - just read from existing DB
+## Database (shared with v2, plus v3 tables)
+- All v2 tables stay as they are; v3 reads **and writes** them with the same conventions as v2
+  (`athletes`, `team`, `competitions`, `compresults`, `pisteresults`, …).
+- New v3 tables (2026-12-19): `people`, `people_roles`, `judges`, `judge_evaluations`
+  – created with `sqltables/create_people_v3.sql` (idempotent, additive, run as DB admin).
+- Access: plain SQL via pypyodbc (`backend/app/db/connection.py`, auto-reconnect on dropped
+  Azure connections). No ORM.
+- Details, conventions and gotchas: **`docs/V3_IMPLEMENTATION_STATUS.md`**.
 
-## Next Steps
-1. ✅ Branch created: `feature/diving-eval-v3`
-2. ⏳ You: Document Piste Logic & Workflow
-3. ⏳ Me: Build React components + FastAPI skeleton
-4. ⏳ Together: Integrate & test
+## Status (2026-12-19)
+1. ✅ Branch `feature/diving-eval-v3`
+2. ✅ People (athletes + multi-role persons), Judges (level/status/courses/evaluations), Clubs, Competitions – live on the production DB, Admin-only writes
+3. ⏳ Piste: scoring, reference tables, result entry (`compresults`) – see `docs/PISTE_LOGIC_TEMPLATE.md`
+4. ⏳ Real Entra ID login (currently mock login, role by e-mail)
+5. ⏳ Judge evaluation thresholds, nationalteam from squad membership

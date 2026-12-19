@@ -1,71 +1,190 @@
-"""Judges API Routes (NEW module for v3)."""
+"""Judges API Routes – people with role "Judge" plus judge-specific data and evaluations."""
+
+import logging
+from datetime import date
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from app.auth.entra_id import get_current_user, get_current_federation
+from pydantic import BaseModel
 
+from app.auth.entra_id import get_current_user
+from app.db.connection import get_db, DatabaseConnection
+from app.api.routes.athletes import _require_admin
+from app.api.routes.people import (
+    JudgeFields,
+    _load_all_people,
+    _find_person,
+    _require_people_tables,
+    _upsert_judge,
+    _parse_date,
+    _iso,
+)
+
+logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+class EvaluationCreate(BaseModel):
+    evaluation_date: str          # ISO yyyy-mm-dd
+    competition: Optional[str] = None
+    competition_id: Optional[int] = None
+    percent: Optional[float] = None
+    passed: Optional[bool] = None
+    notes: Optional[str] = None
+
+
+def _require_judge(db: DatabaseConnection, person_id: str) -> dict:
+    _require_people_tables(db)
+    person = _find_person(db, person_id)
+    if not person:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Person nicht gefunden")
+    if "Judge" not in (person.get("roles") or []):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Diese Person hat nicht die Rolle Judge")
+    return person
+
+
+def _load_evaluations(db: DatabaseConnection, person_id: str) -> list:
+    rows = db.execute_query(
+        "SELECT id, evaluation_date, competition, competition_id, percent_achieved AS [percent], passed, notes, created_at "
+        "FROM judge_evaluations WHERE person_id = ? ORDER BY evaluation_date DESC, id DESC",
+        (person_id,),
+    )
+    out = []
+    for r in rows:
+        pct = r.get("percent")
+        out.append({
+            "id": r["id"],
+            "evaluation_date": _iso(r.get("evaluation_date")),
+            "competition": r.get("competition"),
+            "competition_id": r.get("competition_id"),
+            "percent": float(pct) if pct is not None else None,
+            "passed": None if r.get("passed") is None else bool(r.get("passed")),
+            "notes": r.get("notes"),
+            "created_at": _iso(r.get("created_at")),
+        })
+    return out
 
 
 @router.get("/judges")
 async def list_judges(
     current_user: dict = Depends(get_current_user),
+    db: DatabaseConnection = Depends(get_db),
 ):
-    """List all judges (by role)."""
-    return {
-        "status": "success",
-        "count": 0,
-        "data": [],  # TODO: Query database
-    }
+    """All people with role Judge, including level/status/last course and evaluation summary."""
+    try:
+        judges = [p for p in _load_all_people(db) if "Judge" in (p.get("roles") or [])]
+    except Exception as e:
+        logger.error(f"DB error loading judges: {e}")
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Database error: {e}")
+    return {"status": "success", "count": len(judges), "data": judges}
 
 
-@router.get("/judges/{judge_id}")
+@router.get("/judges/{person_id}")
 async def get_judge(
-    judge_id: int,
+    person_id: str,
     current_user: dict = Depends(get_current_user),
+    db: DatabaseConnection = Depends(get_db),
 ):
-    """Get a single judge by ID."""
-    return {
-        "status": "success",
-        "data": {},  # TODO: Query database
-    }
+    try:
+        judge = _require_judge(db, person_id)
+        judge["evaluations"] = _load_evaluations(db, person_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Database error: {e}")
+    return {"status": "success", "data": judge}
 
 
-@router.post("/judges")
-async def create_judge(
-    judge_data: dict,
-    current_user: dict = Depends(get_current_federation),
+@router.put("/judges/{person_id}")
+async def update_judge(
+    person_id: str,
+    fields: JudgeFields,
+    current_user: dict = Depends(get_current_user),
+    db: DatabaseConnection = Depends(get_db),
 ):
-    """Create a new judge (Federation/Admin only)."""
-    return {
-        "status": "success",
-        "message": "Judge created",
-        "data": judge_data,
-    }
+    """Update judge level / status / last course date (Admin only)."""
+    _require_admin(current_user)
+    try:
+        _require_judge(db, person_id)
+        _upsert_judge(db, person_id, fields)
+        judge = _find_person(db, person_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"DB error updating judge {person_id}: {e}")
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Database error: {e}")
+    return {"status": "success", "message": "Judge updated", "data": judge}
 
 
-@router.put("/judges/{judge_id}/status")
-async def update_judge_status(
-    judge_id: int,
-    status_data: dict,
-    current_user: dict = Depends(get_current_federation),
+@router.get("/judges/{person_id}/evaluations")
+async def list_evaluations(
+    person_id: str,
+    current_user: dict = Depends(get_current_user),
+    db: DatabaseConnection = Depends(get_db),
 ):
-    """Update judge status (active/inactive/retired)."""
-    return {
-        "status": "success",
-        "message": "Judge status updated",
-        "data": status_data,
-    }
+    try:
+        _require_judge(db, person_id)
+        data = _load_evaluations(db, person_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Database error: {e}")
+    return {"status": "success", "count": len(data), "data": data}
 
 
-@router.post("/judges/{judge_id}/assignments")
-async def assign_judge(
-    judge_id: int,
-    assignment_data: dict,
-    current_user: dict = Depends(get_current_federation),
+@router.post("/judges/{person_id}/evaluations", status_code=status.HTTP_201_CREATED)
+async def add_evaluation(
+    person_id: str,
+    payload: EvaluationCreate,
+    current_user: dict = Depends(get_current_user),
+    db: DatabaseConnection = Depends(get_db),
 ):
-    """Assign judge to a competition."""
-    return {
-        "status": "success",
-        "message": "Judge assigned to competition",
-        "data": assignment_data,
-    }
+    """Record an evaluation (date, competition, % achieved). Admin only."""
+    _require_admin(current_user)
+    try:
+        _require_judge(db, person_id)
+        eval_date = _parse_date(payload.evaluation_date, "Datum", required=True)
+        if payload.percent is not None and not (0 <= payload.percent <= 100):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Prozent muss zwischen 0 und 100 liegen")
+        db.execute_update(
+            "INSERT INTO judge_evaluations (person_id, evaluation_date, competition, competition_id, percent_achieved, passed, notes) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                person_id,
+                eval_date.isoformat(),
+                (payload.competition or "").strip() or None,
+                payload.competition_id,
+                payload.percent,
+                None if payload.passed is None else (1 if payload.passed else 0),
+                (payload.notes or "").strip() or None,
+            ),
+        )
+        data = _load_evaluations(db, person_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"DB error adding evaluation for {person_id}: {e}")
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Database error: {e}")
+    return {"status": "success", "message": "Evaluation added", "data": data}
+
+
+@router.delete("/judges/{person_id}/evaluations/{evaluation_id}")
+async def delete_evaluation(
+    person_id: str,
+    evaluation_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: DatabaseConnection = Depends(get_db),
+):
+    _require_admin(current_user)
+    try:
+        _require_judge(db, person_id)
+        n = db.execute_update("DELETE FROM judge_evaluations WHERE id = ? AND person_id = ?", (evaluation_id, person_id))
+        if not n:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Evaluation nicht gefunden")
+        data = _load_evaluations(db, person_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"DB error deleting evaluation {evaluation_id}: {e}")
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Database error: {e}")
+    return {"status": "success", "message": "Evaluation deleted", "data": data}

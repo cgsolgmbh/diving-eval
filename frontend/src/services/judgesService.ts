@@ -1,39 +1,66 @@
-/**
- * Judges service
- */
-
 import { api } from './api';
-import { ApiResponse } from '../types';
+import { Person, JudgeEvaluation } from '../types';
+import { JudgeFieldsInput } from './personService';
 
-export interface Judge {
-  id: number;
-  name: string;
-  status: 'active' | 'inactive' | 'retired';
-  specialty?: string;
+export interface EvaluationInput {
+  evaluation_date: string; // ISO yyyy-mm-dd
+  competition?: string;
+  competition_id?: number | null;
+  percent?: number | null;
+  passed?: boolean | null;
+  notes?: string;
 }
 
+const detail = (error: any, fallback: string) => new Error(error.response?.data?.detail || fallback);
+
 export const judgesService = {
-  async getAll(): Promise<Judge[]> {
-    const response = await api.get<ApiResponse<Judge[]>>('/judges');
-    return response.data;
+  async getAll(): Promise<Person[]> {
+    const response = await api.get<{ data: Person[] }>('/judges');
+    return response.data || [];
   },
 
-  async getById(id: number): Promise<Judge> {
-    const response = await api.get<ApiResponse<Judge>>(`/judges/${id}`);
-    return response.data;
+  async getById(id: string | number): Promise<Person & { evaluations: JudgeEvaluation[] }> {
+    try {
+      const response = await api.get<{ data: Person & { evaluations: JudgeEvaluation[] } }>(`/judges/${id}`);
+      return response.data;
+    } catch (error: any) {
+      throw detail(error, 'Failed to load judge');
+    }
   },
 
-  async create(judge: Partial<Judge>): Promise<Judge> {
-    const response = await api.post<ApiResponse<Judge>>('/judges', judge);
-    return response.data;
+  async update(id: string | number, data: JudgeFieldsInput): Promise<Person> {
+    try {
+      const response = await api.put<{ data: Person }>(`/judges/${id}`, data);
+      return response.data;
+    } catch (error: any) {
+      throw detail(error, 'Failed to update judge');
+    }
   },
 
-  async updateStatus(id: number, status: string): Promise<Judge> {
-    const response = await api.put<ApiResponse<Judge>>(`/judges/${id}/status`, { status });
-    return response.data;
+  async getEvaluations(id: string | number): Promise<JudgeEvaluation[]> {
+    try {
+      const response = await api.get<{ data: JudgeEvaluation[] }>(`/judges/${id}/evaluations`);
+      return response.data || [];
+    } catch (error: any) {
+      throw detail(error, 'Failed to load evaluations');
+    }
   },
 
-  async delete(id: number): Promise<void> {
-    await api.delete(`/judges/${id}`);
+  async addEvaluation(id: string | number, data: EvaluationInput): Promise<JudgeEvaluation[]> {
+    try {
+      const response = await api.post<{ data: JudgeEvaluation[] }>(`/judges/${id}/evaluations`, data);
+      return response.data || [];
+    } catch (error: any) {
+      throw detail(error, 'Failed to add evaluation');
+    }
+  },
+
+  async deleteEvaluation(id: string | number, evaluationId: number): Promise<JudgeEvaluation[]> {
+    try {
+      const response = await api.delete<{ data: JudgeEvaluation[] }>(`/judges/${id}/evaluations/${evaluationId}`);
+      return response.data || [];
+    } catch (error: any) {
+      throw detail(error, 'Failed to delete evaluation');
+    }
   },
 };

@@ -41,6 +41,16 @@ function App() {
             }
           />
 
+          {/* Menu entry "Add Person": People list with the add form opened */}
+          <Route
+            path="/people/new"
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <PeoplePage openAddForm />
+              </ProtectedRoute>
+            }
+          />
+
           <Route
             path="/clubs"
             element={

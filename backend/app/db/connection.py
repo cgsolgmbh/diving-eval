@@ -7,11 +7,15 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 try:
-    import pyodbc
+    import pypyodbc
     HAS_PYODBC = True
 except ImportError:
     HAS_PYODBC = False
-    import pymssql
+    try:
+        import pyodbc as pypyodbc
+    except ImportError:
+        import pymssql
+        pypyodbc = None
 
 
 class DatabaseConnection:
@@ -24,14 +28,14 @@ class DatabaseConnection:
         self.password = settings.db_password
         self.database = settings.db_name
         self._connection: Optional[object] = None
-        self.use_pyodbc = HAS_PYODBC
+        self.use_pypyodbc = HAS_PYODBC
 
     def connect(self):
         """Create and return a database connection."""
         if self._connection is None:
             try:
-                if self.use_pyodbc:
-                    # Using pyodbc (better for Azure SQL)
+                if self.use_pypyodbc and pypyodbc:
+                    # Using pypyodbc (pure Python, no Rust compilation)
                     connection_string = (
                         f"Driver={{ODBC Driver 18 for SQL Server}};"
                         f"Server=tcp:{self.host},{self.port};"
@@ -42,10 +46,10 @@ class DatabaseConnection:
                         f"TrustServerCertificate=no;"
                         f"Connection Timeout=30;"
                     )
-                    self._connection = pyodbc.connect(connection_string)
-                    self._connection.autocommit = True
+                    self._connection = pypyodbc.connect(connection_string, autocommit=True)
                 else:
                     # Fallback to pymssql
+                    import pymssql
                     self._connection = pymssql.connect(
                         server=self.host,
                         user=self.user,
@@ -64,16 +68,42 @@ class DatabaseConnection:
     def disconnect(self):
         """Close database connection."""
         if self._connection is not None:
-            self._connection.close()
+            try:
+                self._connection.close()
+            except Exception:
+                pass  # connection may already be dead
             self._connection = None
             logger.info("Disconnected from database")
 
+    # SQLSTATEs that mean the connection itself is broken (Azure SQL drops idle connections,
+    # serverless auto-pause, network blips). On these we reconnect and retry once.
+    _CONNECTION_ERROR_STATES = ("08S01", "08001", "08003", "08007", "HYT00", "HYT01", "40001", "40613")
+
+    def _is_connection_error(self, exc: Exception) -> bool:
+        text = str(exc)
+        if any(state in text for state in self._CONNECTION_ERROR_STATES):
+            return True
+        return "Communication link failure" in text or "TCP Provider" in text
+
+    def _with_reconnect(self, operation, description: str):
+        """Run `operation(conn)`; if the connection is dead, reconnect once and retry."""
+        for attempt in (1, 2):
+            try:
+                conn = self.connect()
+                return operation(conn)
+            except Exception as e:
+                if attempt == 1 and self._is_connection_error(e):
+                    logger.warning(f"{description}: connection lost ({str(e)[:120]}), reconnecting...")
+                    self.disconnect()
+                    continue
+                logger.error(f"{description} failed: {e}")
+                raise
+
     def execute_query(self, query: str, params: tuple = None) -> list:
         """Execute a SELECT query and return results."""
-        try:
-            conn = self.connect()
-            cursor = conn.cursor()
 
+        def run(conn):
+            cursor = conn.cursor()
             if params:
                 cursor.execute(query, params)
             else:
@@ -81,40 +111,39 @@ class DatabaseConnection:
 
             # Fetch all results as dictionaries
             columns = [desc[0] for desc in cursor.description] if cursor.description else []
-            results = []
-            for row in cursor.fetchall():
-                results.append(dict(zip(columns, row)))
-
+            results = [dict(zip(columns, row)) for row in cursor.fetchall()]
             cursor.close()
             return results
-        except Exception as e:
-            logger.error(f"Query execution failed: {e}")
-            raise
+
+        return self._with_reconnect(run, "Query execution")
 
     def execute_update(self, query: str, params: tuple = None) -> int:
         """Execute an INSERT/UPDATE/DELETE query and return affected rows."""
-        try:
-            conn = self.connect()
+
+        def run(conn):
             cursor = conn.cursor()
+            try:
+                if params:
+                    cursor.execute(query, params)
+                else:
+                    cursor.execute(query)
 
-            if params:
-                cursor.execute(query, params)
-            else:
-                cursor.execute(query)
+                # With autocommit enabled (pypyodbc) an explicit commit would raise "invalid transaction state"
+                if not getattr(conn, "autocommit", False):
+                    conn.commit()
 
-            if self.use_pyodbc:
-                conn.commit()
-            else:
-                conn.commit()
+                affected_rows = cursor.rowcount
+                cursor.close()
+                return affected_rows
+            except Exception:
+                if not getattr(conn, "autocommit", False):
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                raise
 
-            affected_rows = cursor.rowcount
-            cursor.close()
-            return affected_rows
-        except Exception as e:
-            if self.use_pyodbc:
-                conn.rollback()
-            logger.error(f"Update execution failed: {e}")
-            raise
+        return self._with_reconnect(run, "Update execution")
 
     def execute_many(self, query: str, params_list: list) -> int:
         """Execute multiple queries with different parameters."""
@@ -125,17 +154,13 @@ class DatabaseConnection:
             for params in params_list:
                 cursor.execute(query, params)
 
-            if self.use_pyodbc:
-                conn.commit()
-            else:
-                conn.commit()
+            conn.commit()
 
             affected_rows = cursor.rowcount
             cursor.close()
             return affected_rows
         except Exception as e:
-            if self.use_pyodbc:
-                conn.rollback()
+            conn.rollback()
             logger.error(f"Batch execution failed: {e}")
             raise
 
@@ -147,4 +172,3 @@ db = DatabaseConnection()
 def get_db() -> DatabaseConnection:
     """Dependency to inject database connection in FastAPI endpoints."""
     return db
-

@@ -5,6 +5,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext'; // Correct: pages ist eine Ebene tiefer
+import { Logo } from '../components/Layout/Logo';
 
 export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -34,8 +35,10 @@ export const LoginPage: React.FC = () => {
     <div className="min-h-screen bg-gradient-to-br from-blue-600 to-blue-800 flex items-center justify-center px-4">
       <div className="bg-white rounded-lg shadow-2xl p-8 w-full max-w-md">
         <div className="text-center mb-8">
-          <span className="text-4xl">🤿</span>
-          <h1 className="text-3xl font-bold text-gray-900 mt-2">Diving Evaluation</h1>
+          <div className="flex justify-center">
+            <Logo size={64} />
+          </div>
+          <h1 className="text-3xl font-bold text-gray-900 mt-3">Diving Evaluation</h1>
           <p className="text-gray-600 mt-2">v3.0.0</p>
         </div>
 

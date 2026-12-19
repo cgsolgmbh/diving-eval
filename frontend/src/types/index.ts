@@ -22,34 +22,64 @@ export interface AuthContext {
 }
 
 export interface Person {
-  id: number;
+  id: number | string;
   first_name: string;
   last_name: string;
   email?: string;
+  phone?: string;
   sex: 'M' | 'F';
   birth_date?: string;
   club: string;
+  /** Primary role (first of `roles`) – kept for backward compatibility */
   role: PersonRole;
+  /** All roles of this person. Athletes always have exactly ["Athlete"]. */
+  roles?: PersonRole[];
   vintage?: number;
   category: string;
+  category_stored?: string;
+  nationalteam?: string;
   full_name?: string;
-  // Judge-specific fields (only when role="Judge")
+  active?: boolean;
+  notes?: string;
+  /** 'athletes' (v2 table) or 'people' (v3 table) */
+  source?: 'athletes' | 'people';
+  // Judge-specific fields (only when roles include "Judge")
   judge_level?: string;
+  judge_status?: 'active' | 'inactive';
   last_course_date?: string;
+  judge_notes?: string;
+  course_due_date?: string;
+  course_overdue?: boolean;
+  evaluation_count?: number;
+  last_evaluation_percent?: number | null;
+  last_evaluation_date?: string | null;
   certifications?: string;
+}
+
+export interface JudgeEvaluation {
+  id: number;
+  evaluation_date: string;
+  competition?: string | null;
+  competition_id?: number | null;
+  percent?: number | null;
+  passed?: boolean | null;
+  notes?: string | null;
+  created_at?: string;
 }
 
 // Backward compatibility alias
 export type Athlete = Person;
+
+export type CompetitionType = 'Regional' | 'National' | 'International';
 
 export interface Competition {
   id: number;
   name: string;
   year: number;
   pisteyear: number;
-  location: string;
+  location?: string;
   start_date: string;
-  type?: 'National' | 'International';
+  type?: CompetitionType;
   counts_for_piste?: boolean;
   qual_regional?: boolean;
   qual_national?: boolean;
@@ -59,17 +89,34 @@ export interface Competition {
   qual_piste?: boolean;
 }
 
+/** One row of the v2 table `compresults` (linked to competitions and athletes by name) */
 export interface CompetitionResult {
   id: number;
-  athlete_id: number;
-  competition_id: number;
+  /** athletes.id (GUID) – null when the athlete no longer exists in the athletes table */
+  athlete_id: string | number | null;
+  competition_id: number | null;
+  competition_name?: string;
   athlete_name: string;
-  discipline: 'Springbrett 1m' | 'Springbrett 3m' | 'Plattform' | 'Synchro 1m' | 'Synchro 3m' | 'Synchro Plattform' | 'High Diving' | 'High Diving 20m' | 'High Diving 27m';
-  kategorie: 'Jugend A' | 'Jugend B' | 'Jugend C' | 'Jugend D' | 'Elite';
-  prefin: 'Vorkampf' | '1/2 Finale' | 'Finale' | 'FinalOnly';
-  points: number;
-  difficulty?: number;
+  first_name?: string;
+  last_name?: string;
+  discipline: string;      // '1m', '3m', 'platform', '1m Synchro', ... (v2 values)
+  kategorie: string;       // 'Jugend A'..'Jugend D', 'Elite'
+  prefin: string;          // 'Preliminary', '1/2 Finale', 'Final', 'FinalOnly'
+  points: number | null;
+  difficulty?: number | null;
+  average_points?: number | null;
+  jem_pct?: number | null;
+  em_pct?: number | null;
+  wm_pct?: number | null;
+  jem?: string;
+  em?: string;
+  wm?: string;
+  /** first available limit %, JEM > EM > WM (used for Top3) */
   percentage_to_limit: number;
+  sex?: string;
+  timestamp?: string;
+  regionalteam?: string;
+  nationalteam?: string;
   rank_in_year?: number;
   is_top3?: boolean;
 }

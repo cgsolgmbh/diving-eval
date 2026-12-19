@@ -31,7 +31,7 @@ export const PisteResultsPage: React.FC = () => {
     try {
       const [resultsData, athletesRes] = await Promise.all([
         pisteService.getResults(),
-        api.get('/people'),
+        api.get('/athletes'),
       ]);
       setResults(resultsData);
       // Handle both array and {data: array} response structures

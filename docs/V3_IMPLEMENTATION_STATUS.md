@@ -1,0 +1,126 @@
+# v3 Implementation Status (as of 2026-12-19)
+
+This document records what is **live and wired to the production database** in Diving Evaluation v3
+(React + FastAPI), what was decided with the product owner, and what is still open.
+It complements `PROJECT_STRUCTURE_V3.md` (architecture) and the logic docs in this folder.
+
+> Language decision: the v3 UI is **English throughout**; dates are shown as **dd.mm.yyyy**.
+> All write operations in v3 are currently **Admin-only** (decision 2026-12-19, to be widened later).
+
+---
+
+## 1. Database access (shared with v2)
+
+| Item | Value |
+|---|---|
+| Server / DB | `sql-skthun-divingeval-prod.database.windows.net` / `sqldb-divingeval-prod` (serverless GP_S_Gen5_1) |
+| Backend login | `appsvc_user` (db_datareader + db_datawriter) – same credentials as the v2 app (`.streamlit/secrets.toml`) |
+| Admin / DDL | `sqladmin` password is unknown and the Key Vault copy is stale. Instead `admin@skthun.onmicrosoft.com` is **Entra ID admin** of the server (set 2026-12-19). DDL is run with an Entra access token (see RUNBOOK) or via the Azure Portal query editor with Entra login. |
+| Connection handling | `backend/app/db/connection.py` keeps one pypyodbc connection (`autocommit=True`). Azure drops idle connections (`08S01 Communication link failure`) → the layer **reconnects and retries once** automatically. First request after a pause may take a few seconds (auto-resume). |
+| Local dev | Vite listens on `::1`, uvicorn on `127.0.0.1` → `frontend/.env` uses `VITE_API_URL=http://127.0.0.1:8000/api`; the Vite proxy also targets `127.0.0.1:8000`. |
+
+### v2 tables used by v3 (read **and** write)
+
+| Table | Notes |
+|---|---|
+| `athletes` | id `uniqueidentifier` (no default → backend generates GUID), `sex` = `male`/`female`, `vintage` stored as text, `club` = `team.ShortName`, `category` from `agecategories` (age = year − vintage), `bioage` = birth quarter q1–q4, `nationalteam` yes/no |
+| `team` | Clubs: id int (no identity → max+1), `FullName`, `ShortName`. No v2 UI existed; v3 manages it |
+| `agecategories` | min_age / max_age / category (Jugend D, C, B, A, Elite) |
+| `competitions` | id int (no identity → max+1), `Name`, `Date`, `qual-*` bits, `Type` (Regional/National/International), `PisteYear` text. **No location column.** |
+| `compresults` | Results linked to competitions **by name** (`Competition`) and to athletes **by first_name + last_name** (no ids). All numeric values are nvarchar. |
+| `pisteresults` | Deleted together with an athlete (same as v2) |
+
+### New v3 tables (created 2026-12-19 with `sqltables/create_people_v3.sql`)
+
+| Table | Purpose |
+|---|---|
+| `people` | Every **non-athlete** person (one row per person, unique `last_name + first_name`). Fields: sex, birthdate, email, phone, club, active, notes. |
+| `people_roles` | Extra roles per person: `Judge`, `Coach`, `Chef of Sport`, `President`, `Club Contact`. `person_id` = `athletes.id` **or** `people.id` (no FK on purpose) → **any person can have any combination of roles**, incl. Athlete + Judge. |
+| `judges` | Judge data: `judge_level` (diploma, free text), `status` active/inactive, `last_course_date` (refresher course/test due every **2 years**), notes. |
+| `judge_evaluations` | Evaluations at competitions: date, competition (text, optional `competition_id`), `percent_achieved`, `passed` (not yet used), notes. |
+
+The script is idempotent and contains no destructive statements. `appsvc_user` gets access automatically (role membership).
+
+---
+
+## 2. People (`/people`)
+
+**Backend** `backend/app/api/routes/people.py` (+ `athletes.py` for the athlete-specific part)
+
+| Endpoint | Behaviour |
+|---|---|
+| `GET /api/people` | Athletes from `athletes` + everyone else from `people`, each with `roles[]`, judge data, `source` (`athletes`/`people`), sorted by last name |
+| `POST /api/people` | Admin. `roles` contains `Athlete` → row in `athletes` (needs sex, date of birth, club; `nationalteam` defaults to `no`), extra roles in `people_roles`. Otherwise → row in `people`. Name must not exist in either table (hint to edit the existing person instead). |
+| `PUT /api/people/{id}` | Admin. Athletes: fields + nationalteam + extra roles; derived fields (vintage, full_name, category, bioage) are recomputed like v2. Non-athletes: fields, roles, active, judge data. Removing `Judge` deletes judge data + evaluations. |
+| `DELETE /api/people/{id}` | Admin. Athletes: `pisteresults` first, then role/judge rows, then the athlete (mirrors v2). Non-athletes: role/judge rows, then the person. |
+| `GET /api/athletes`, `GET /api/clubs` | Athletes only / clubs from `team` (used by Competitions & Piste pages and the club dropdowns) |
+
+**Frontend** `frontend/src/pages/PeoplePage.tsx`
+- Columns: Last name, First name, Roles, Date of birth, Year, Category (computed for the **current** year), Sex, Club, Email, National team, Status.
+- Sort by any column (click header), global search + per-column filters, "x of y" counter.
+- Admin: **New Person** (also via menu *People → Add Person* and *Judges → Add Judge*, which pre-selects the Judge role), inline **edit** (pencil) and **delete** (trash, with confirmation).
+- `AddPersonForm`: roles as multi-select chips; Judge fields appear when Judge is selected; **National team is intentionally not editable on creation** (to be derived from real squad membership later; still editable in the Edit form – open decision).
+
+---
+
+## 3. Judges (`/judges`)
+
+**Backend** `backend/app/api/routes/judges.py`
+
+| Endpoint | Behaviour |
+|---|---|
+| `GET /api/judges` | All people (athletes or not) with role `Judge`, incl. level, status, last course, `course_due_date` (+2 years), `course_overdue`, evaluation summary |
+| `PUT /api/judges/{id}` | Admin. Level / status / last course / notes |
+| `GET/POST /api/judges/{id}/evaluations`, `DELETE …/{evaluation_id}` | Evaluations (date, competition, % achieved 0–100, notes) |
+
+**Frontend** `frontend/src/pages/JudgesPage.tsx`: active/inactive filter, overdue highlighting, evaluations modal (`JudgeEvaluationsModal`), edit judge details (`EditJudgeForm`).
+Menu *Judges* now only has **All Judges** and **Add Judge**; the dead entries *Judge Status* and *Training Records* were removed.
+
+**Open:** pass/fail thresholds for evaluations (product owner to clarify) – `passed` column is prepared.
+
+---
+
+## 4. Clubs (`/clubs`)
+
+Backend in `athletes.py` (`/api/clubs` CRUD on `team`). Admin only.
+- Create: id = max+1, unique full and short name.
+- Rename of the short name **updates `athletes.club`** for all assigned athletes (the short name is the link).
+- Delete is refused while athletes are assigned.
+- UI in English, button **New Club**.
+
+---
+
+## 5. Competitions (`/competitions`)
+
+**Backend** `backend/app/api/routes/competitions.py`
+
+| Endpoint | Behaviour |
+|---|---|
+| `GET /api/competitions` | All rows of `competitions` (`qual_*` booleans, `counts_for_piste` = `qual-Piste`, `pisteyear` as int) |
+| `POST /api/competitions` | Admin. id = max+1, unique name, type Regional/National/International, `PisteYear` stored as text |
+| `PUT /api/competitions/{id}` | Admin. Renaming also renames `compresults.Competition` (results are linked by name) |
+| `DELETE /api/competitions/{id}` | Admin. Refused while results exist |
+| `GET /api/competition-results[?competition_id=]` | `compresults` mapped to the frontend shape: `competition_id` (by name), `athlete_id` (by name, `null` if the athlete no longer exists), points, Ø per dive, JEM/EM/WM % and yes/no flags, `percentage_to_limit` = first of JEM%/EM%/WM% (used for Top3) |
+
+**Frontend** `frontend/src/pages/CompetitionsPage.tsx`: piste-year filter (defaults to the newest year), competition/athlete search, Top3 filter (per athlete, competitions that count for Piste), admin create/edit/delete.
+
+**Not yet in v3:** creating/editing **results** – this needs the v2 points & limit calculation (part of the Piste logic, see `COMPETITION_LOGIC.md` / `PISTE_LOGIC_TEMPLATE.md`). The earlier local-only "Add Results" UI was removed to avoid confusion.
+
+---
+
+## 6. Auth (dev state)
+
+`POST /api/auth/login` (alias `/login`) is still a **mock**: any password, role derived from the e-mail
+(`admin` → admin, `federation` → federation, otherwise athlete). Use e.g. `admin@example.com`.
+Real Entra ID login is configured in settings but not wired yet.
+
+---
+
+## 7. Open points / next steps
+
+1. Piste: port scoring, reference tables and result entry (`compresults`) from v2.
+2. Judge evaluation thresholds (`passed`), course reminder workflow.
+3. `nationalteam` to be derived from squad membership instead of manual flag.
+4. E-mail/phone for athletes who are also judges (the `athletes` table has no such columns).
+5. Widen write permissions beyond Admin (federation/club) once roles are final.
+6. Real Entra ID authentication.

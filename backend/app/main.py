@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from typing import Optional
 from app.config import settings
 from app.auth.entra_id import auth
-from app.api.routes import athletes, piste, competitions, judges, admin
+from app.api.routes import athletes, people, piste, competitions, judges, admin
 
 # Configure logging
 logging.basicConfig(level=settings.log_level)
@@ -30,28 +30,40 @@ app.add_middleware(
 )
 
 
-# Health check endpoint
-@app.get("/health")
-async def health_check():
-    """Simple health check endpoint."""
-    return {
-        "status": "healthy",
-        "app": "Diving Evaluation v3",
-        "environment": settings.app_env,
-    }
-
-
-from pydantic import BaseModel
-
 class LoginRequest(BaseModel):
+    """Login request model."""
+
     email: str
     password: Optional[str] = None
 
-# Auth endpoint
+
+# Health Check Endpoints (BEFORE routers!)
+@app.get("/health")
+async def health_check():
+    """Simple health check."""
+    return {"status": "ok", "app": "Diving Evaluation v3"}
+
+
+@app.get("/api/health")
+async def api_health_check():
+    """API health check."""
+    return {"status": "ok", "app": "Diving Evaluation v3"}
+
+
+# Root endpoint
+@app.get("/")
+async def root():
+    """Root endpoint."""
+    return {"message": "Diving Evaluation v3 API", "version": "3.0.0"}
+
+
+# Auth endpoints (frontend calls /api/auth/login, /login kept as alias)
 @app.post("/api/auth/login")
+@app.post("/login")
 async def login(request: LoginRequest):
     """
-    Login endpoint - returns JWT token.
+    Login endpoint.
+
     Accepts JSON body with email and optional password.
     """
     return await auth.login(request.email, request.password)
@@ -59,6 +71,7 @@ async def login(request: LoginRequest):
 
 # Include API routers
 app.include_router(athletes.router, prefix="/api", tags=["Athletes"])
+app.include_router(people.router, prefix="/api", tags=["People"])
 app.include_router(piste.router, prefix="/api", tags=["Piste"])
 app.include_router(competitions.router, prefix="/api", tags=["Competitions"])
 app.include_router(judges.router, prefix="/api", tags=["Judges"])

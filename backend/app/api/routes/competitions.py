@@ -1,62 +1,116 @@
-"""Competitions API Routes."""
+"""Competitions API Routes – live data from the v2 tables `competitions` and `compresults`."""
+
+import logging
+from datetime import date
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
+
 from app.auth.entra_id import get_current_user
 from app.db.connection import get_db, DatabaseConnection
-from app.db.queries import CompetitionQueries
+from app.api.routes.athletes import _require_admin
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# Mock data for local testing
-MOCK_COMPETITIONS = [
-    {
-        "id": 1,
-        "name": "Swiss National Championship",
-        "year": 2026,
-        "pisteyear": 2026,
-        "location": "Zurich",
-        "start_date": "2026-06-15",
-        "counts_for_piste": True,
-    },
-    {
-        "id": 2,
-        "name": "Regional Championships East",
-        "year": 2026,
-        "pisteyear": 2026,
-        "location": "St. Gallen",
-        "start_date": "2026-05-20",
-        "counts_for_piste": True,
-    },
-    {
-        "id": 3,
-        "name": "Youth Cup Finals",
-        "year": 2026,
-        "pisteyear": 2027,
-        "location": "Bern",
-        "start_date": "2026-12-10",
-        "counts_for_piste": True,
-    },
-    {
-        "id": 4,
-        "name": "Winter Invitational",
-        "year": 2026,
-        "pisteyear": 2027,
-        "location": "Basel",
-        "start_date": "2026-02-28",
-        "counts_for_piste": False,
-    },
-]
+COMPETITION_TYPES = ("Regional", "National", "International")
 
-MOCK_COMPETITION_RESULTS = [
-    {"id": 1, "athlete_id": 1, "competition_id": 1, "athlete_name": "Alice Müller", "raw_result": 85, "points": 425, "percentage_to_limit": 95.0},
-    {"id": 2, "athlete_id": 1, "competition_id": 2, "athlete_name": "Alice Müller", "raw_result": 92, "points": 465, "percentage_to_limit": 104.0},
-    {"id": 3, "athlete_id": 1, "competition_id": 3, "athlete_name": "Alice Müller", "raw_result": 78, "points": 390, "percentage_to_limit": 87.0},
-    {"id": 4, "athlete_id": 2, "competition_id": 1, "athlete_name": "Bob Schmidt", "raw_result": 88, "points": 445, "percentage_to_limit": 85.0},
-    {"id": 5, "athlete_id": 2, "competition_id": 2, "athlete_name": "Bob Schmidt", "raw_result": 90, "points": 455, "percentage_to_limit": 87.0},
-    {"id": 6, "athlete_id": 2, "competition_id": 3, "athlete_name": "Bob Schmidt", "raw_result": 76, "points": 380, "percentage_to_limit": 73.0},
-    {"id": 7, "athlete_id": 3, "competition_id": 1, "athlete_name": "Celia Keller", "raw_result": 82, "points": 410, "percentage_to_limit": 92.0},
-    {"id": 8, "athlete_id": 3, "competition_id": 2, "athlete_name": "Celia Keller", "raw_result": 88, "points": 445, "percentage_to_limit": 99.5},
-]
+
+class CompetitionPayload(BaseModel):
+    name: str
+    start_date: str                 # ISO yyyy-mm-dd
+    pisteyear: int
+    type: str = "National"          # Regional | National | International
+    qual_regional: bool = False
+    qual_national: bool = False
+    qual_jem: bool = False
+    qual_em: bool = False
+    qual_wm: bool = False
+    qual_piste: bool = False
+    location: Optional[str] = None  # accepted for compatibility, not stored (no column in v2)
+
+
+def _iso(value) -> Optional[str]:
+    if value is None:
+        return None
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)[:10]
+
+
+def _to_float(value) -> Optional[float]:
+    if value in (None, "", "None", "nan"):
+        return None
+    try:
+        return float(str(value).replace(",", "."))
+    except ValueError:
+        return None
+
+
+def _to_int(value) -> Optional[int]:
+    try:
+        return int(str(value).strip()) if value not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def _map_competition(r: dict) -> dict:
+    """pypyodbc lowercases column names: 'qual-regional', 'pisteyear', ..."""
+    comp_date = r.get("date")
+    pisteyear = _to_int(r.get("pisteyear"))
+    return {
+        "id": r.get("id"),
+        "name": r.get("name"),
+        "start_date": _iso(comp_date),
+        "year": comp_date.year if hasattr(comp_date, "year") else None,
+        "pisteyear": pisteyear,
+        "type": r.get("type"),
+        "location": "",  # no location column in the v2 table
+        "qual_regional": bool(r.get("qual-regional")),
+        "qual_national": bool(r.get("qual-national")),
+        "qual_jem": bool(r.get("qual-jem")),
+        "qual_em": bool(r.get("qual-em")),
+        "qual_wm": bool(r.get("qual-wm")),
+        "qual_piste": bool(r.get("qual-piste")),
+        "counts_for_piste": bool(r.get("qual-piste")),
+    }
+
+
+def _load_competitions(db: DatabaseConnection) -> list:
+    rows = db.execute_query(
+        'SELECT id, Name, Date, [qual-Regional], [qual-National], [qual-JEM], [qual-EM], [qual-WM], [qual-Piste], Type, PisteYear '
+        "FROM competitions ORDER BY Date DESC, id DESC"
+    )
+    return [_map_competition(r) for r in rows]
+
+
+def _get_competition_row(db: DatabaseConnection, competition_id: int) -> Optional[dict]:
+    rows = db.execute_query(
+        'SELECT id, Name, Date, [qual-Regional], [qual-National], [qual-JEM], [qual-EM], [qual-WM], [qual-Piste], Type, PisteYear '
+        "FROM competitions WHERE id = ?",
+        (competition_id,),
+    )
+    return _map_competition(rows[0]) if rows else None
+
+
+def _validate_payload(db: DatabaseConnection, payload: CompetitionPayload, exclude_id: Optional[int] = None) -> dict:
+    name = (payload.name or "").strip()
+    if not name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Competition name is required")
+    try:
+        start = date.fromisoformat(payload.start_date[:10])
+    except (TypeError, ValueError):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Invalid date (expected dd.mm.yyyy)")
+    comp_type = next((t for t in COMPETITION_TYPES if t.lower() == (payload.type or "").strip().lower()), None)
+    if not comp_type:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=f"Type must be one of {', '.join(COMPETITION_TYPES)}")
+    if not (2000 <= payload.pisteyear <= 2100):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Piste year must be between 2000 and 2100")
+    # Results are linked to competitions by NAME (compresults.Competition) -> names must be unique
+    dup = db.execute_query("SELECT id FROM competitions WHERE LOWER(Name) = LOWER(?)", (name,))
+    dup = [d for d in dup if exclude_id is None or d["id"] != exclude_id]
+    if dup:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=f"Competition '{name}' already exists")
+    return {"name": name, "start": start, "type": comp_type}
 
 
 @router.get("/competitions")
@@ -64,15 +118,13 @@ async def list_competitions(
     current_user: dict = Depends(get_current_user),
     db: DatabaseConnection = Depends(get_db),
 ):
-    """List all competitions."""
-    # Always return mock data for now (DB issues)
-    competitions = MOCK_COMPETITIONS
-
-    return {
-        "status": "success",
-        "count": len(competitions),
-        "data": competitions,
-    }
+    """List all competitions from the live `competitions` table."""
+    try:
+        competitions = _load_competitions(db)
+    except Exception as e:
+        logger.error(f"DB error loading competitions: {e}")
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Database error: {e}")
+    return {"status": "success", "count": len(competitions), "data": competitions}
 
 
 @router.get("/competitions/{competition_id}")
@@ -81,61 +133,192 @@ async def get_competition(
     current_user: dict = Depends(get_current_user),
     db: DatabaseConnection = Depends(get_db),
 ):
-    """Get a single competition by ID."""
     try:
-        # Try DB first
-        try:
-            competition = CompetitionQueries.get_competition(db, competition_id)
-        except:
-            competition = next((c for c in MOCK_COMPETITIONS if c["id"] == competition_id), None)
+        competition = _get_competition_row(db, competition_id)
+    except Exception as e:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Database error: {e}")
+    if not competition:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=f"Competition {competition_id} not found")
+    return {"status": "success", "data": competition}
 
-        if not competition:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Competition {competition_id} not found"
-            )
 
-        return {
-            "status": "success",
-            "data": competition,
-        }
+@router.post("/competitions", status_code=status.HTTP_201_CREATED)
+async def create_competition(
+    payload: CompetitionPayload,
+    current_user: dict = Depends(get_current_user),
+    db: DatabaseConnection = Depends(get_db),
+):
+    """Create a competition in the live `competitions` table (Admin only)."""
+    _require_admin(current_user)
+    try:
+        v = _validate_payload(db, payload)
+        # `competitions.id` is a plain int PK without identity -> max+1 (same as v2 table_insert)
+        new_id = (db.execute_query("SELECT ISNULL(MAX(id), 0) AS max_id FROM competitions")[0]["max_id"] or 0) + 1
+        db.execute_update(
+            'INSERT INTO competitions (id, Name, Date, [qual-Regional], [qual-National], [qual-JEM], [qual-EM], [qual-WM], [qual-Piste], Type, PisteYear) '
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                new_id,
+                v["name"],
+                v["start"].isoformat(),
+                1 if payload.qual_regional else 0,
+                1 if payload.qual_national else 0,
+                1 if payload.qual_jem else 0,
+                1 if payload.qual_em else 0,
+                1 if payload.qual_wm else 0,
+                1 if payload.qual_piste else 0,
+                v["type"],
+                str(payload.pisteyear),  # v2 stores PisteYear as text
+            ),
+        )
+        logger.info(f"Created competition {v['name']} ({new_id})")
+        created = _get_competition_row(db, new_id)
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
+        logger.error(f"DB error creating competition: {e}")
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Database error: {e}")
+    return {"status": "success", "message": "Competition created", "data": created}
+
+
+@router.put("/competitions/{competition_id}")
+async def update_competition(
+    competition_id: int,
+    payload: CompetitionPayload,
+    current_user: dict = Depends(get_current_user),
+    db: DatabaseConnection = Depends(get_db),
+):
+    """Update a competition (Admin only). Renaming also renames the linked results (compresults.Competition)."""
+    _require_admin(current_user)
+    try:
+        existing = _get_competition_row(db, competition_id)
+        if not existing:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Competition not found")
+        v = _validate_payload(db, payload, exclude_id=competition_id)
+        db.execute_update(
+            "UPDATE competitions SET Name = ?, Date = ?, [qual-Regional] = ?, [qual-National] = ?, [qual-JEM] = ?, [qual-EM] = ?, "
+            "[qual-WM] = ?, [qual-Piste] = ?, Type = ?, PisteYear = ? WHERE id = ?",
+            (
+                v["name"],
+                v["start"].isoformat(),
+                1 if payload.qual_regional else 0,
+                1 if payload.qual_national else 0,
+                1 if payload.qual_jem else 0,
+                1 if payload.qual_em else 0,
+                1 if payload.qual_wm else 0,
+                1 if payload.qual_piste else 0,
+                v["type"],
+                str(payload.pisteyear),
+                competition_id,
+            ),
         )
+        results_renamed = 0
+        if existing["name"] != v["name"]:
+            results_renamed = db.execute_update("UPDATE compresults SET Competition = ? WHERE Competition = ?", (v["name"], existing["name"]))
+        logger.info(f"Updated competition {competition_id}; results renamed: {results_renamed}")
+        updated = _get_competition_row(db, competition_id)
+        updated["results_renamed"] = results_renamed
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"DB error updating competition {competition_id}: {e}")
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Database error: {e}")
+    return {"status": "success", "message": "Competition updated", "data": updated}
+
+
+@router.delete("/competitions/{competition_id}")
+async def delete_competition(
+    competition_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: DatabaseConnection = Depends(get_db),
+):
+    """Delete a competition (Admin only). Refused while results exist for it."""
+    _require_admin(current_user)
+    try:
+        existing = _get_competition_row(db, competition_id)
+        if not existing:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Competition not found")
+        in_use = db.execute_query("SELECT COUNT(*) AS n FROM compresults WHERE Competition = ?", (existing["name"],))[0]["n"]
+        if in_use:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                detail=f"Cannot delete '{existing['name']}': {in_use} result(s) are linked to it",
+            )
+        db.execute_update("DELETE FROM competitions WHERE id = ?", (competition_id,))
+        logger.info(f"Deleted competition {competition_id} ({existing['name']})")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"DB error deleting competition {competition_id}: {e}")
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Database error: {e}")
+    return {"status": "success", "message": "Competition deleted", "data": {"id": competition_id}}
 
 
 @router.get("/competition-results")
 async def list_competition_results(
+    competition_id: Optional[int] = None,
     current_user: dict = Depends(get_current_user),
     db: DatabaseConnection = Depends(get_db),
 ):
-    """List all competition results."""
-    results = MOCK_COMPETITION_RESULTS
+    """Results from the live `compresults` table, linked to competitions (by name) and athletes (by name)."""
+    try:
+        competitions = _load_competitions(db)
+        comp_by_name = {(c["name"] or "").strip().lower(): c for c in competitions}
+        athletes = db.execute_query("SELECT CAST(id AS NVARCHAR(36)) AS id, first_name, last_name FROM athletes")
+        athlete_by_name = {((a["first_name"] or "").strip().lower(), (a["last_name"] or "").strip().lower()): a["id"].upper() for a in athletes}
 
-    return {
-        "status": "success",
-        "count": len(results),
-        "data": results,
-    }
+        sql = (
+            "SELECT id, first_name, last_name, Competition, Discipline, CategoryStart, PreFin, Points, Difficulty, AveragePoints, "
+            "JEM, [JEM%], EM, [EM%], WM, [WM%], sex, timestamp, RegionalTeam, NationalTeam FROM compresults"
+        )
+        params = ()
+        if competition_id is not None:
+            comp = next((c for c in competitions if c["id"] == competition_id), None)
+            if not comp:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Competition not found")
+            sql += " WHERE Competition = ?"
+            params = (comp["name"],)
+        sql += " ORDER BY Competition, Discipline, CategoryStart, TRY_CAST(Points AS FLOAT) DESC"
+        rows = db.execute_query(sql, params if params else None)
 
-
-@router.post("/competitions")
-async def create_competition(
-    competition_data: dict,
-    current_user: dict = Depends(get_current_user),
-    db: DatabaseConnection = Depends(get_db),
-):
-    """Create a new competition (Admin/Federation only)."""
-    # TODO: Check role
-    # TODO: Validate data
-    # TODO: Insert into database
-
-    return {
-        "status": "success",
-        "message": "Competition created",
-        "data": competition_data,
-    }
+        results = []
+        for r in rows:
+            comp = comp_by_name.get((r.get("competition") or "").strip().lower())
+            first = (r.get("first_name") or "").strip()
+            last = (r.get("last_name") or "").strip()
+            jem_pct = _to_float(r.get("jem%"))
+            em_pct = _to_float(r.get("em%"))
+            wm_pct = _to_float(r.get("wm%"))
+            results.append({
+                "id": r.get("id"),
+                "competition_id": comp["id"] if comp else None,
+                "competition_name": r.get("competition"),
+                "athlete_id": athlete_by_name.get((first.lower(), last.lower())),
+                "athlete_name": f"{first} {last}".strip(),
+                "first_name": first,
+                "last_name": last,
+                "discipline": r.get("discipline"),
+                "kategorie": r.get("categorystart"),
+                "prefin": r.get("prefin"),
+                "points": _to_float(r.get("points")),
+                "difficulty": _to_float(r.get("difficulty")),
+                "average_points": _to_float(r.get("averagepoints")),
+                "jem_pct": jem_pct,
+                "em_pct": em_pct,
+                "wm_pct": wm_pct,
+                "jem": r.get("jem"),
+                "em": r.get("em"),
+                "wm": r.get("wm"),
+                # first available limit percentage (JEM, then EM, then WM) – used for Top3 sorting
+                "percentage_to_limit": next((p for p in (jem_pct, em_pct, wm_pct) if p is not None), 0.0),
+                "sex": r.get("sex"),
+                "timestamp": r.get("timestamp"),
+                "regionalteam": r.get("regionalteam"),
+                "nationalteam": r.get("nationalteam"),
+            })
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"DB error loading competition results: {e}")
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Database error: {e}")
+    return {"status": "success", "count": len(results), "data": results}

@@ -9,8 +9,9 @@ export interface Club {
 export const clubService = {
   async getAll(): Promise<Club[]> {
     try {
-      const response = await api.get('/clubs');
-      return response.data.data || [];
+      // api.get already returns the response body: { status, count, data }
+      const response = await api.get<{ data: Club[] }>('/clubs');
+      return response.data || [];
     } catch (error) {
       console.error('Failed to fetch clubs:', error);
       return [];
@@ -19,8 +20,8 @@ export const clubService = {
 
   async create(data: Omit<Club, 'id'>): Promise<Club> {
     try {
-      const response = await api.post('/clubs', data);
-      return response.data.data;
+      const response = await api.post<{ data: Club }>('/clubs', data);
+      return response.data;
     } catch (error: any) {
       throw new Error(error.response?.data?.detail || 'Failed to create club');
     }
@@ -28,8 +29,8 @@ export const clubService = {
 
   async update(id: number, data: Partial<Club>): Promise<Club> {
     try {
-      const response = await api.put(`/clubs/${id}`, data);
-      return response.data.data;
+      const response = await api.put<{ data: Club }>(`/clubs/${id}`, data);
+      return response.data;
     } catch (error: any) {
       throw new Error(error.response?.data?.detail || 'Failed to update club');
     }

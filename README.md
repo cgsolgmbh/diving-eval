@@ -1,8 +1,8 @@
-# 🤿 Diving Evaluation v3 - Complete Stack
+# 🏊 Diving Evaluation v3 - Complete Stack
 
-Modern, role-based platform diving evaluation system built with **React + FastAPI + Azure SQL**.
+Modern, role-based springboard & platform diving (Wasserspringen) evaluation system built with **React + FastAPI + Azure SQL**.
 
-**Status**: ✅ Ready for local testing and development
+**Status**: ✅ People, Judges, Clubs and Competitions are live on the production DB (Admin-only writes). Piste logic pending.
 
 ---
 
@@ -11,10 +11,14 @@ Modern, role-based platform diving evaluation system built with **React + FastAP
 - **Backend**: `backend/README.md` - FastAPI setup & API docs
 - **Frontend**: `frontend/README.md` - React setup & component guide
 - **Documentation**: 
+  - `docs/V3_IMPLEMENTATION_STATUS.md` - **What is live, data model, API, decisions, open points (start here)**
   - `docs/PISTE_LOGIC_TEMPLATE.md` - Piste workflow documentation
+  - `docs/COMPETITION_LOGIC.md` - Competition logic
   - `docs/RBAC.md` - Role-Based Access Control matrix
   - `docs/UI_DESIGN.md` - Modern UI design specs
   - `PROJECT_STRUCTURE_V3.md` - Architecture overview
+  - `RUNBOOK.md` - Deployment, DB admin access (Entra), schema scripts
+  - `sqltables/create_people_v3.sql` - v3 tables (people, roles, judges, evaluations)
 
 ---
 

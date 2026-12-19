@@ -41,3 +41,6 @@ l/
 # Local publish profiles
 pub.xml
 pubprofile.xml
+
+# Vite build output
+frontend/dist/

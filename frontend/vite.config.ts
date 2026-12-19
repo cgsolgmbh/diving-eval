@@ -7,7 +7,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:9003',
+        // FastAPI backend (uvicorn default); explicit IPv4 to avoid localhost -> ::1 resolution issues
+        target: 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
     },
