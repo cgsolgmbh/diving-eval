@@ -187,6 +187,50 @@ export interface SporttestRow {
   has_results: boolean;
 }
 
+// ---- Competition results / Piste competition evaluation ----
+
+export interface ResultOptions {
+  disciplines: string[];
+  categories: string[];
+  rounds: string[];
+  frozen_until_year: number;
+}
+
+export interface EvaluatedResult {
+  result_id: number;
+  competition: string;
+  competition_id: number;
+  discipline: string;
+  category: string;
+  prefin: string;
+  points: number;
+  ref_value: number;
+  ref_pct: number;
+  average_points: number | null;
+  quality_ref: number | null;
+  quality_pct: number | null;
+}
+
+export interface CompetitionEvaluationRow {
+  athlete_id: string;
+  first_name: string;
+  last_name: string;
+  sex: string;
+  age: number;
+  category: string | null;
+  year: number;
+  results_count: number;
+  top3: EvaluatedResult[];
+  all_results: EvaluatedResult[];
+  refaverage: number;
+  competition_points: number | null;
+  quality_pct: number | null;
+  quality_points: number | null;
+  previous_refaverages: number[];
+  development_pct: number | null;
+  development_points: number | null;
+}
+
 export interface Judge {
   id: number;
   name: string;

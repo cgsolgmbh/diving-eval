@@ -11,6 +11,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { PeoplePage } from './pages/PeoplePage';
 import { ClubsPage } from './pages/ClubsPage';
 import { PisteResultsPage } from './pages/PisteResultsPage';
+import { PisteCompetitionPage } from './pages/PisteCompetitionPage';
 import { CompetitionsPage } from './pages/CompetitionsPage';
 import { JudgesPage } from './pages/JudgesPage';
 import { AdminPage } from './pages/AdminPage';
@@ -65,6 +66,15 @@ function App() {
             element={
               <ProtectedRoute>
                 <PisteResultsPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/piste/competitions"
+            element={
+              <ProtectedRoute>
+                <PisteCompetitionPage />
               </ProtectedRoute>
             }
           />

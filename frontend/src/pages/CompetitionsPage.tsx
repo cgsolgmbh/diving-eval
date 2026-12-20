@@ -1,11 +1,13 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { MainLayout } from '../components/Layout/MainLayout';
 import { useAuth } from '../context/AuthContext';
-import { Competition, CompetitionResult } from '../types';
+import { Competition, CompetitionResult, Person, ResultOptions } from '../types';
 import { api } from '../services/api';
+import { resultService, ResultInput } from '../services/resultService';
 import { formatSwissDate } from '../utils/date';
-import { Plus, Calendar, Trophy, Loader, Pencil, Trash2, X } from 'lucide-react';
+import { Plus, Calendar, Trophy, Loader, Pencil, Trash2, X, Lock, RefreshCw } from 'lucide-react';
 import { AddCompetitionForm, CompetitionFormData } from '../components/Competitions/AddCompetitionForm';
+import { AddCompetitionResultForm } from '../components/Competitions/AddCompetitionResultForm';
 
 interface ListResponse<T> {
   status: string;
@@ -31,6 +33,15 @@ export const CompetitionsPage: React.FC = () => {
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingCompetition, setEditingCompetition] = useState<Competition | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [athletes, setAthletes] = useState<Person[]>([]);
+  const [options, setOptions] = useState<ResultOptions | null>(null);
+  const [showAddResult, setShowAddResult] = useState(false);
+  const [resultCompetitionId, setResultCompetitionId] = useState<number | null>(null);
+  const [editingResult, setEditingResult] = useState<CompetitionResult | null>(null);
+  const [info, setInfo] = useState('');
+
+  const frozenUntil = options?.frozen_until_year ?? 2026;
+  const isFrozen = (comp?: Competition | null) => !comp || comp.pisteyear <= frozenUntil;
 
   useEffect(() => {
     loadData();
@@ -40,13 +51,17 @@ export const CompetitionsPage: React.FC = () => {
     setIsLoading(true);
     setError('');
     try {
-      const [compsRes, resultsRes] = await Promise.all([
+      const [compsRes, resultsRes, athletesRes, opts] = await Promise.all([
         api.get<ListResponse<Competition>>('/competitions'),
         api.get<ListResponse<CompetitionResult>>('/competition-results'),
+        api.get<ListResponse<Person>>('/athletes'),
+        resultService.getOptions().catch(() => null),
       ]);
       const comps = compsRes.data || [];
       setCompetitions(comps);
       setResults(resultsRes.data || []);
+      setAthletes(athletesRes.data || []);
+      if (opts) setOptions(opts);
       // Default to the most recent piste year so the page stays fast and relevant
       if (selectedYear === null && comps.length > 0) {
         setSelectedYear(Math.max(...comps.map(c => c.pisteyear || 0)));
@@ -104,6 +119,51 @@ export const CompetitionsPage: React.FC = () => {
       setCompetitions(prev => prev.filter(c => c.id !== comp.id));
     } catch (err: any) {
       setError(errorText(err, 'Failed to delete competition'));
+    }
+  };
+
+  // ---- results (admin, non-frozen years) ----
+  const reloadResults = async () => {
+    const res = await api.get<ListResponse<CompetitionResult>>('/competition-results');
+    setResults(res.data || []);
+  };
+
+  const handleSaveResult = async (data: ResultInput) => {
+    setIsSubmitting(true);
+    try {
+      if (editingResult) await resultService.update(editingResult.id, data);
+      else await resultService.create(data);
+      setShowAddResult(false);
+      setEditingResult(null);
+      setResultCompetitionId(null);
+      await reloadResults();
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteResult = async (r: CompetitionResult) => {
+    if (!confirm(`Delete result of ${r.athlete_name} (${r.discipline}, ${r.points}) at ${r.competition_name}?`)) return;
+    setError('');
+    try {
+      await resultService.delete(r.id);
+      setResults(prev => prev.filter(x => x.id !== r.id));
+    } catch (err: any) {
+      setError(errorText(err, 'Failed to delete result'));
+    }
+  };
+
+  const handleRecalculateResults = async () => {
+    if (!selectedYear) return;
+    if (!confirm(`Recalculate average points, limits and team flags of all ${selectedYear} results with the current reference data?`)) return;
+    setError('');
+    setInfo('');
+    try {
+      const res = await resultService.recalculateYear(selectedYear);
+      setInfo(`Recalculated ${res.results} results of Piste year ${res.year}.`);
+      await reloadResults();
+    } catch (err: any) {
+      setError(errorText(err, 'Recalculation failed'));
     }
   };
 
@@ -198,6 +258,19 @@ export const CompetitionsPage: React.FC = () => {
         />
       )}
 
+      {options && (showAddResult || editingResult) && (
+        <AddCompetitionResultForm
+          competitions={competitions}
+          athletes={athletes}
+          options={options}
+          existing={editingResult}
+          defaultCompetitionId={resultCompetitionId}
+          onSubmit={handleSaveResult}
+          onCancel={() => { setShowAddResult(false); setEditingResult(null); setResultCompetitionId(null); }}
+          isLoading={isSubmitting}
+        />
+      )}
+
       <MainLayout>
         <div className="mb-8">
           <div className="flex justify-between items-center mb-6">
@@ -206,10 +279,25 @@ export const CompetitionsPage: React.FC = () => {
               <p className="text-gray-600 mt-1">{competitions.length} competitions, {results.length} results</p>
             </div>
             {isAdmin && (
-              <button onClick={() => setShowAddForm(true)} className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">
-                <Plus size={20} />
-                New Competition
-              </button>
+              <div className="flex gap-2 flex-wrap justify-end">
+                <button onClick={() => setShowAddForm(true)} className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">
+                  <Plus size={20} />
+                  New Competition
+                </button>
+                <button
+                  onClick={() => { setResultCompetitionId(null); setShowAddResult(true); }}
+                  disabled={!options}
+                  className="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 disabled:opacity-50"
+                >
+                  <Plus size={20} />
+                  New Result
+                </button>
+                {selectedYear && selectedYear > frozenUntil && (
+                  <button onClick={handleRecalculateResults} title="Only needed after limit / reference table changes" className="flex items-center gap-2 bg-gray-200 text-gray-700 px-3 py-2 rounded-lg hover:bg-gray-300">
+                    <RefreshCw size={16} /> Recalculate {selectedYear}
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
@@ -247,6 +335,12 @@ export const CompetitionsPage: React.FC = () => {
           <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded mb-6 flex justify-between items-center">
             <span>{error}</span>
             <button onClick={() => setError('')} className="text-red-700 hover:text-red-900"><X size={16} /></button>
+          </div>
+        )}
+        {info && (
+          <div className="bg-green-50 border border-green-200 text-green-800 px-4 py-3 rounded mb-6 flex justify-between items-center">
+            <span>{info}</span>
+            <button onClick={() => setInfo('')} className="text-green-800 hover:text-green-900"><X size={16} /></button>
           </div>
         )}
 
@@ -287,7 +381,21 @@ export const CompetitionsPage: React.FC = () => {
                       </div>
                     </div>
                     {isAdmin && (
-                      <div className="flex gap-1 shrink-0">
+                      <div className="flex gap-1 shrink-0 items-center">
+                        {isFrozen(comp) ? (
+                          <span className="flex items-center gap-1 text-xs text-gray-400 px-2" title={`Piste year ${comp.pisteyear} is frozen – results cannot be changed`}>
+                            <Lock size={12} /> frozen
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => { setResultCompetitionId(comp.id); setShowAddResult(true); }}
+                            disabled={!options}
+                            title="Add a result to this competition"
+                            className="flex items-center gap-1 text-xs bg-green-600 text-white px-2 py-1 rounded hover:bg-green-700 disabled:opacity-50"
+                          >
+                            <Plus size={12} /> Result
+                          </button>
+                        )}
                         <button onClick={() => setEditingCompetition(comp)} title="Edit competition" className="p-2 rounded hover:bg-blue-100 text-blue-600">
                           <Pencil size={16} />
                         </button>
@@ -317,6 +425,7 @@ export const CompetitionsPage: React.FC = () => {
                             <th className="px-3 py-2 text-right">% JEM</th>
                             <th className="px-3 py-2 text-right">% EM</th>
                             <th className="px-3 py-2 text-right">% WM</th>
+                            {isAdmin && !isFrozen(comp) && <th className="px-3 py-2" />}
                           </tr>
                         </thead>
                         <tbody>
@@ -334,6 +443,16 @@ export const CompetitionsPage: React.FC = () => {
                               <td className={`px-3 py-2 text-right ${r.jem === 'yes' ? 'font-bold text-green-700' : ''}`}>{pct(r.jem_pct)}</td>
                               <td className={`px-3 py-2 text-right ${r.em === 'yes' ? 'font-bold text-green-700' : ''}`}>{pct(r.em_pct)}</td>
                               <td className={`px-3 py-2 text-right ${r.wm === 'yes' ? 'font-bold text-green-700' : ''}`}>{pct(r.wm_pct)}</td>
+                              {isAdmin && !isFrozen(comp) && (
+                                <td className="px-2 py-1 text-right whitespace-nowrap">
+                                  <button onClick={() => setEditingResult(r)} title="Edit result" className="p-1 rounded hover:bg-blue-100 text-blue-600" disabled={!options || r.athlete_id == null}>
+                                    <Pencil size={14} />
+                                  </button>
+                                  <button onClick={() => handleDeleteResult(r)} title="Delete result" className="p-1 ml-1 rounded hover:bg-red-100 text-red-600">
+                                    <Trash2 size={14} />
+                                  </button>
+                                </td>
+                              )}
                             </tr>
                           ))}
                         </tbody>

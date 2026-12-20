@@ -40,6 +40,7 @@ const menus: NavMenu[] = [
     items: [
       { label: 'Sporttest', href: '/piste/results', roles: ['admin', 'federation', 'club', 'athlete'] },
       { label: 'Station entry', href: '/piste/results?mode=station', roles: ['admin'] },
+      { label: 'Competition evaluation', href: '/piste/competitions', roles: ['admin', 'federation', 'club', 'athlete'] },
     ],
   },
   {
