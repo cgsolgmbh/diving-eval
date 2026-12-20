@@ -108,7 +108,21 @@ Backend in `athletes.py` (`/api/clubs` CRUD on `team`). Admin only.
 
 ---
 
-## 6. Auth (dev state)
+## 6. Piste (Sporttest, competition evaluation, inputs, SOC & Talent Card) — live since 2026-12-20
+
+Detailed rules and decisions: **`docs/PISTE_V3_PLAN.md`**. Everything is computed on save / on view; the manual batch buttons of v2 are gone (admin "Recalculate" tools remain for rule changes).
+
+| Page | Backend | What it does |
+|---|---|---|
+| Piste → Sporttest (`/piste/results`) | `routes/piste.py` | Matrix athletes × 16 disciplines per Piste year, station entry mode (per coach station), single-athlete form, `n/a` (raw 9999) for not performed. Points from `scoretables`, aggregates recomputed on every save. From 2027 a real 0 counts in the average; years ≤ 2026 frozen. |
+| Competitions → results | `routes/competitions.py` + `services/competition_scoring.py` | Result entry/edit/delete (years ≥ 2027); on save: average per dive, JEM/EM/WM %, team flags, `PisteRefPoints{Y}%`. 957/957 results of 2026 reproduce v2. |
+| Piste → Competition evaluation (`/piste/competitions`) | `routes/piste_evaluation.py` | Per athlete & year: Top 3 by % of the age reference (all heights), performance points (30), development vs. previous 2 seasons (6), quality per result (5). |
+| Piste → Inputs (`/piste/inputs`) | `routes/piste_soc.py` + `services/soc.py` | Questionnaire Q1–Q10, hours/week, start year, environment, Mirwald, flags – stored in the v2 tables. |
+| Piste → SOC & Talent Card (`/piste/soc`) | same | 11 components, total (max 87), minimums by age, competition team flags, card decision; expandable breakdown; "Publish to v2 table" writes `socadditionalvalues`. 2026 cards identical to v2. |
+
+Frozen years: Piste years ≤ 2026 cannot be changed or recalculated in v3 (`NEW_AVERAGE_RULE_FROM_YEAR = 2027`, `FROZEN_UNTIL_YEAR = 2026`).
+
+## 7. Auth (dev state)
 
 `POST /api/auth/login` (alias `/login`) is still a **mock**: any password, role derived from the e-mail
 (`admin` → admin, `federation` → federation, otherwise athlete). Use e.g. `admin@example.com`.
@@ -116,11 +130,11 @@ Real Entra ID login is configured in settings but not wired yet.
 
 ---
 
-## 7. Open points / next steps
+## 8. Open points / next steps
 
-1. Piste: port scoring, reference tables and result entry (`compresults`) from v2.
+1. Piste: CSV import of Sporttest / results / questionnaire; reference-table maintenance UI (scoretables, agecategories, pisterefminpoints, pisterefcomppoints, selectionpoints, thresholds); questionnaire item texts; the official PISTE document must be adapted to the v2 practice (Top 3 across all heights).
 2. Judge evaluation thresholds (`passed`), course reminder workflow.
 3. `nationalteam` to be derived from squad membership instead of manual flag.
 4. E-mail/phone for athletes who are also judges (the `athletes` table has no such columns).
-5. Widen write permissions beyond Admin (federation/club) once roles are final.
+5. Widen write permissions beyond Admin (federation/club/coach per station) once roles are final.
 6. Real Entra ID authentication.

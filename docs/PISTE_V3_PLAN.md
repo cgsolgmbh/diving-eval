@@ -72,12 +72,18 @@ Service `backend/app/services/competition_scoring.py`, routes in `competitions.p
 - Historic Piste years (≤ 2026) are **frozen**: results cannot be created/edited/deleted and cannot be recalculated. The stored v2 Top3 summaries of 2026 (`pisterefcompresults`) are a stale snapshot (68/77 reproducible) and are not used by v3.
 - UI: Competitions page → New Result / per-competition "+ Result", edit/delete per row (non-frozen years), "Recalculate {year}" admin tool · Piste → **Competition evaluation** page (per athlete: Top3 Ø %, performance points, development, quality, expandable details).
 
-### Step 3 – Additional inputs
-- Training questionnaire, environment value, Mirwald stage, injured/foreign/withdrawn per athlete & year – simple forms; proper v3 tables instead of pseudo-rows (migration of existing flags).
+### Step 3 – Additional inputs — **implemented 2026-12-20**
+Page **Piste → Inputs** (admin/federation; writes admin-only, Piste years ≤ 2026 frozen). One row per junior athlete, saved per row:
+questionnaire Q1–Q10 (0–2 in 0.5 steps; Q2–Q5 + Q7–Q10 = training performance max 16, Q1 + Q6 = resilience max 4), hours/week, training start year,
+environment 0–2, Mirwald stage 1–3, flags injured / foreign / withdrawn.
+Storage stays in the v2 tables (`trainingsperformance`, `pisteenvironment`, `pistemirwald`; flags as the v2 pseudo-rows in `socadditionalvalues`) so the old tool keeps working; Mirwald duplicates are cleaned on save.
 
-### Step 4 – SOC total & Talent Card
-- One service computing the 11 fields + total + minimums + card for athlete & year from the stored inputs (no delete-and-rebuild). Overview page with filters, per-athlete breakdown, export.
-- Athletes with Sporttest but without competition results **do** get a row (v2 skipped them).
+### Step 4 – SOC total & Talent Card — **implemented 2026-12-20**
+Service `backend/app/services/soc.py`, page **Piste → SOC & Talent Card** (computed live, nothing stored):
+`competitions` (30) + `compenhancement` (6) + `quality` (5) + `piste` (18, Sporttest PisteTotalinPoints) + `trainingperf` (16) + `resilience` (4) + `trainingtime` (2, `pistereftrainingtime[age][hours]`) + `trainingsince` (2, `pistereftrainingsince[age][years]`) + `toolenvironment` (2) + `bioagevalue` (±1) + `mirwaldvalue` (±1) = max 87 (= `pisterefminpoints.points_max`).
+Card: `pisteminregio/national` from `pisterefminpoints[age]` **and** competition team flag of the same Piste year (`compresults.RegionalTeam/NationalTeam`); withdrawn → noCard; foreign (any year) → max Regional; injured = information only.
+Verified: for 2026 the live v3 result gives **the same talent card as v2 for all 76 comparable athletes**; the v2-reproducible components (training, resilience, since, environment, bio, Mirwald) match exactly.
+Differences to v2: athletes with a Sporttest but without competition results are included (v2 skipped them); no delete-and-rebuild; admin **"Publish {year} to v2 table"** writes the live values into `socadditionalvalues` for the old tool's views (years ≥ 2027 only).
 
 ### Step 5 – Reference data maintenance (admin)
 - scoretables, agecategories, pisterefminpoints, pisterefcomppoints, selectionpoints, thresholds – editable tables with history.

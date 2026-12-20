@@ -231,6 +231,75 @@ export interface CompetitionEvaluationRow {
   development_points: number | null;
 }
 
+// ---- Piste inputs & SOC ----
+
+export interface PisteInputsConfig {
+  questionnaire: { key: string; label: string; group: 'trainingperf' | 'resilience' }[];
+  item_min: number;
+  item_max: number;
+  item_step: number;
+  environment: number[];
+  mirwald: number[];
+  frozen_until_year: number;
+}
+
+export interface PisteInputsRow {
+  athlete_id: string;
+  first_name: string;
+  last_name: string;
+  club?: string | null;
+  sex: string;
+  age: number;
+  category: string;
+  q1: number | null; q2: number | null; q3: number | null; q4: number | null; q5: number | null;
+  q6: number | null; q7: number | null; q8: number | null; q9: number | null; q10: number | null;
+  trainingtime: number | null;
+  trainingsince: number | null;
+  environment: number | null;
+  mirwald: number | null;
+  injured: boolean;
+  foreign: boolean;
+  withdrawn: boolean;
+  has_data: boolean;
+  [key: string]: unknown;
+}
+
+export type SocField =
+  | 'competitions' | 'compenhancement' | 'quality' | 'piste' | 'trainingperf' | 'resilience'
+  | 'trainingtime' | 'trainingsince' | 'toolenvironment' | 'bioagevalue' | 'mirwaldvalue';
+
+export interface SocRow {
+  athlete_id: string;
+  first_name: string;
+  last_name: string;
+  sex: string;
+  age: number;
+  category: string;
+  year: number;
+  values: Record<SocField, number | null>;
+  total: number;
+  missing: string[];
+  inputs: {
+    q: Record<string, number | null>;
+    trainingtime: number | null;
+    trainingsince: number | null;
+    environment: number | null;
+    mirwald: number | null;
+    injured: boolean;
+    foreign: boolean;
+    withdrawn: boolean;
+  };
+  competition: { refaverage: number | null; development_pct: number | null; quality_pct: number | null; results_count: number } | null;
+  regio_min: number | null;
+  national_min: number | null;
+  pisteminregio: boolean;
+  pisteminnational: boolean;
+  comp_nationalteam: boolean;
+  comp_regionalteam: boolean;
+  talentcard: 'National' | 'Regional' | 'noCard';
+  foreign_any_year?: boolean;
+}
+
 export interface Judge {
   id: number;
   name: string;

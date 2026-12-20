@@ -12,6 +12,8 @@ import { PeoplePage } from './pages/PeoplePage';
 import { ClubsPage } from './pages/ClubsPage';
 import { PisteResultsPage } from './pages/PisteResultsPage';
 import { PisteCompetitionPage } from './pages/PisteCompetitionPage';
+import { PisteInputsPage } from './pages/PisteInputsPage';
+import { PisteSocPage } from './pages/PisteSocPage';
 import { CompetitionsPage } from './pages/CompetitionsPage';
 import { JudgesPage } from './pages/JudgesPage';
 import { AdminPage } from './pages/AdminPage';
@@ -75,6 +77,24 @@ function App() {
             element={
               <ProtectedRoute>
                 <PisteCompetitionPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/piste/inputs"
+            element={
+              <ProtectedRoute allowedRoles={['admin', 'federation']}>
+                <PisteInputsPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/piste/soc"
+            element={
+              <ProtectedRoute allowedRoles={['admin', 'federation']}>
+                <PisteSocPage />
               </ProtectedRoute>
             }
           />

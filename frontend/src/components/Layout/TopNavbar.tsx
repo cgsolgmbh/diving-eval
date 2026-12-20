@@ -41,6 +41,8 @@ const menus: NavMenu[] = [
       { label: 'Sporttest', href: '/piste/results', roles: ['admin', 'federation', 'club', 'athlete'] },
       { label: 'Station entry', href: '/piste/results?mode=station', roles: ['admin'] },
       { label: 'Competition evaluation', href: '/piste/competitions', roles: ['admin', 'federation', 'club', 'athlete'] },
+      { label: 'Inputs (training, environment, flags)', href: '/piste/inputs', roles: ['admin', 'federation'] },
+      { label: 'SOC & Talent Card', href: '/piste/soc', roles: ['admin', 'federation'] },
     ],
   },
   {

@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from typing import Optional
 from app.config import settings
 from app.auth.entra_id import auth
-from app.api.routes import athletes, people, piste, piste_evaluation, competitions, judges, admin
+from app.api.routes import athletes, people, piste, piste_evaluation, piste_soc, competitions, judges, admin
 
 # Configure logging
 logging.basicConfig(level=settings.log_level)
@@ -74,6 +74,7 @@ app.include_router(athletes.router, prefix="/api", tags=["Athletes"])
 app.include_router(people.router, prefix="/api", tags=["People"])
 app.include_router(piste.router, prefix="/api", tags=["Piste"])
 app.include_router(piste_evaluation.router, prefix="/api", tags=["Piste"])
+app.include_router(piste_soc.router, prefix="/api", tags=["Piste"])
 app.include_router(competitions.router, prefix="/api", tags=["Competitions"])
 app.include_router(judges.router, prefix="/api", tags=["Judges"])
 app.include_router(admin.router, prefix="/api", tags=["Admin"])
