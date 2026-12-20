@@ -79,11 +79,13 @@ export const PeoplePage: React.FC<PeoplePageProps> = ({ openAddForm = false }) =
 
   const loadPeople = async () => {
     setIsLoading(true);
+    setActionError(null);
     try {
       const data = await personService.getAll();
       setPeople(data);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to load people:', err);
+      setActionError(err.message || 'Could not load people');
     } finally {
       setIsLoading(false);
     }
@@ -222,11 +224,16 @@ export const PeoplePage: React.FC<PeoplePageProps> = ({ openAddForm = false }) =
       )}
 
       {actionError && (
-        <div className="mb-4 p-3 bg-red-100 text-red-700 rounded flex justify-between items-center">
+        <div className="mb-4 p-3 bg-red-100 text-red-700 rounded flex justify-between items-center gap-3">
           <span>{actionError}</span>
-          <button onClick={() => setActionError(null)} className="text-red-700 hover:text-red-900">
-            <X size={16} />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button onClick={loadPeople} className="px-3 py-1 text-sm bg-white border border-red-300 rounded hover:bg-red-50">
+              Retry
+            </button>
+            <button onClick={() => setActionError(null)} className="text-red-700 hover:text-red-900">
+              <X size={16} />
+            </button>
+          </div>
         </div>
       )}
 

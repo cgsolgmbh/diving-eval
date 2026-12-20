@@ -45,9 +45,10 @@ export const personService = {
     try {
       const response = await api.get<{ data: Person[] }>('/people');
       return response.data || [];
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to fetch people:', error);
-      return [];
+      // Surface the backend message (e.g. "database is waking up") instead of silently returning []
+      throw new Error(error.response?.data?.detail || 'Could not load people');
     }
   },
 

@@ -1,10 +1,20 @@
 """Database connection and session management."""
 
 import logging
+import time
 from typing import Optional
+from fastapi import HTTPException, status
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+
+
+class DatabaseUnavailable(HTTPException):
+    """Raised when the (serverless) database could not be reached after several attempts.
+    Subclass of HTTPException so routes pass it through unchanged as HTTP 503."""
+
+    def __init__(self, detail: str):
+        super().__init__(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=detail, headers={"Retry-After": "15"})
 
 try:
     import pypyodbc
@@ -76,28 +86,50 @@ class DatabaseConnection:
             logger.info("Disconnected from database")
 
     # SQLSTATEs that mean the connection itself is broken (Azure SQL drops idle connections,
-    # serverless auto-pause, network blips). On these we reconnect and retry once.
-    _CONNECTION_ERROR_STATES = ("08S01", "08001", "08003", "08007", "HYT00", "HYT01", "40001", "40613")
+    # serverless auto-pause, network blips). On these we reconnect and retry.
+    _CONNECTION_ERROR_STATES = ("08S01", "08001", "08003", "08007", "HYT00", "HYT01", "40001", "40613", "40197", "40501")
+    # Serverless auto-resume takes 30–60 s. Waits between attempts (seconds); total ≈ 60 s.
+    _RETRY_WAITS = (0, 3, 6, 10, 15, 20)
 
     def _is_connection_error(self, exc: Exception) -> bool:
         text = str(exc)
         if any(state in text for state in self._CONNECTION_ERROR_STATES):
             return True
-        return "Communication link failure" in text or "TCP Provider" in text
+        return any(
+            marker in text
+            for marker in (
+                "Communication link failure",
+                "TCP Provider",
+                "not currently available",   # 40613 – database is resuming
+                "Login timeout",
+                "Cannot open server",
+            )
+        )
 
     def _with_reconnect(self, operation, description: str):
-        """Run `operation(conn)`; if the connection is dead, reconnect once and retry."""
-        for attempt in (1, 2):
+        """Run `operation(conn)`; on a dead/resuming connection reconnect and retry with backoff."""
+        last_error: Optional[Exception] = None
+        for attempt, wait in enumerate(self._RETRY_WAITS, start=1):
+            if wait:
+                time.sleep(wait)
             try:
                 conn = self.connect()
                 return operation(conn)
             except Exception as e:
-                if attempt == 1 and self._is_connection_error(e):
-                    logger.warning(f"{description}: connection lost ({str(e)[:120]}), reconnecting...")
-                    self.disconnect()
-                    continue
-                logger.error(f"{description} failed: {e}")
-                raise
+                if not self._is_connection_error(e):
+                    logger.error(f"{description} failed: {e}")
+                    raise
+                last_error = e
+                self.disconnect()
+                if attempt < len(self._RETRY_WAITS):
+                    logger.warning(
+                        f"{description}: database not reachable (attempt {attempt}/{len(self._RETRY_WAITS)}, "
+                        f"{str(e)[:100]}) – probably waking up, retrying in {self._RETRY_WAITS[attempt]}s..."
+                    )
+        logger.error(f"{description} failed after {len(self._RETRY_WAITS)} attempts: {last_error}")
+        raise DatabaseUnavailable(
+            "Die Datenbank ist gerade am Aufwachen (serverlose Azure SQL). Bitte in ein paar Sekunden nochmals versuchen."
+        ) from last_error
 
     def execute_query(self, query: str, params: tuple = None) -> list:
         """Execute a SELECT query and return results."""
