@@ -8,8 +8,8 @@ import { MainLayout } from '../components/Layout/MainLayout';
 import { useAuth } from '../context/AuthContext';
 import { socService } from '../services/socService';
 import { pisteService } from '../services/pisteService';
-import { SocField, SocRow } from '../types';
-import { Loader, X, ChevronDown, ChevronRight, Upload, AlertTriangle } from 'lucide-react';
+import { PisteYearStatus, SocField, SocRow } from '../types';
+import { Loader, X, ChevronDown, ChevronRight, Upload, AlertTriangle, Lock, Unlock } from 'lucide-react';
 
 const FIELD_LABELS: Record<SocField, { label: string; max: string; title: string }> = {
   competitions: { label: 'Perf.', max: '30', title: 'Competition performance (Top3 Ø % → points)' },
@@ -40,6 +40,8 @@ export const PisteSocPage: React.FC = () => {
   const [year, setYear] = useState<number>(parseInt(searchParams.get('year') || '', 10) || new Date().getFullYear());
   const [rows, setRows] = useState<SocRow[]>([]);
   const [fields, setFields] = useState<SocField[]>([]);
+  const [frozen, setFrozen] = useState(false);
+  const [yearStatus, setYearStatus] = useState<PisteYearStatus | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
@@ -63,6 +65,8 @@ export const PisteSocPage: React.FC = () => {
       const res = await socService.getSoc(year);
       setRows(res.rows);
       setFields(res.fields as SocField[]);
+      setFrozen(res.frozen);
+      setYearStatus(res.yearStatus);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -106,6 +110,38 @@ export const PisteSocPage: React.FC = () => {
     }
   };
 
+  const handleClose = async () => {
+    const note = prompt(
+      `Close Piste year ${year}?\n\nThe current SOC values and Top 3 are stored as the final snapshot, and the year becomes read-only ` +
+      `(no Sporttest / result / input changes, no recalculation). Later changes to score or reference tables will not affect ${year}.\n\nOptional note:`
+    );
+    if (note === null) return;
+    setError('');
+    setInfo('');
+    try {
+      const res = await socService.closeYear(year, note || undefined);
+      setInfo(`Piste year ${res.year} closed: ${res.soc_rows} SOC rows and ${res.top3_rows} Top3 rows stored.`);
+      await load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleReopen = async () => {
+    if (!confirm(`Reopen Piste year ${year}? Values will be computed live again and can be changed until the year is closed once more.`)) return;
+    setError('');
+    setInfo('');
+    try {
+      await socService.reopenYear(year);
+      setInfo(`Piste year ${year} reopened.`);
+      await load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const reopenable = frozen && year > 2026;
+
   return (
     <MainLayout>
       <div className="mb-6 flex flex-wrap justify-between items-start gap-3">
@@ -116,11 +152,32 @@ export const PisteSocPage: React.FC = () => {
             <strong> and</strong> a team flag from a competition of the same Piste year.
           </p>
         </div>
-        {isAdmin && (
-          <button onClick={handlePublish} title="Write the live values into socadditionalvalues (used by the old tool)" className="flex items-center gap-2 bg-gray-200 text-gray-700 px-3 py-2 rounded-lg hover:bg-gray-300">
-            <Upload size={16} /> Publish {year} to v2 table
-          </button>
-        )}
+        <div className="flex flex-col items-end gap-2">
+          {frozen ? (
+            <span className="flex items-center gap-1 text-sm text-gray-600 bg-gray-100 border border-gray-200 px-3 py-1.5 rounded-lg" title={yearStatus?.note || ''}>
+              <Lock size={14} /> Piste year {year} is closed{yearStatus?.closed_at ? ` (${yearStatus.closed_at.slice(0, 10)}${yearStatus.closed_by ? `, ${yearStatus.closed_by}` : ''})` : ''} – snapshot
+            </span>
+          ) : (
+            <span className="flex items-center gap-1 text-sm text-green-700 bg-green-50 border border-green-200 px-3 py-1.5 rounded-lg">
+              <Unlock size={14} /> Piste year {year} is open – values computed live
+            </span>
+          )}
+          {isAdmin && !frozen && (
+            <div className="flex gap-2">
+              <button onClick={handleClose} title="Store the final snapshot and freeze the year" className="flex items-center gap-2 bg-purple-600 text-white px-3 py-2 rounded-lg hover:bg-purple-700">
+                <Lock size={16} /> Close Piste year {year}
+              </button>
+              <button onClick={handlePublish} title="Write the live values into socadditionalvalues without closing (old tool views)" className="flex items-center gap-2 bg-gray-200 text-gray-700 px-3 py-2 rounded-lg hover:bg-gray-300">
+                <Upload size={16} /> Publish to v2 table
+              </button>
+            </div>
+          )}
+          {isAdmin && reopenable && (
+            <button onClick={handleReopen} className="flex items-center gap-2 bg-gray-200 text-gray-700 px-3 py-2 rounded-lg hover:bg-gray-300">
+              <Unlock size={16} /> Reopen {year}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="mb-4 flex flex-wrap items-end gap-4">
@@ -197,7 +254,7 @@ export const PisteSocPage: React.FC = () => {
                         {r.last_name} {r.first_name}
                         {r.inputs.injured && <span className="ml-1 text-amber-600" title="injured">🩹</span>}
                         {(r.inputs.foreign || r.foreign_any_year) && <span className="ml-1 text-gray-500" title="foreign (max. Regional)">🌍</span>}
-                        {r.inputs.withdrawn && <span className="ml-1 text-gray-500" title="withdrawn">⛔</span>}
+                        {r.inputs.withdrawn && <span className="ml-1 text-gray-500" title={r.inputs.withdrawn === 'full' ? 'withdrawn (no card)' : 'withdrawn from National (Regional possible)'}>{r.inputs.withdrawn === 'full' ? '⛔' : '⛔N'}</span>}
                       </td>
                       <td className="px-2 py-1.5 whitespace-nowrap">{r.category}</td>
                       <td className="px-2 py-1.5 text-right">{r.age}</td>
@@ -247,7 +304,8 @@ export const PisteSocPage: React.FC = () => {
                                 <li>Total {fmt(r.total)} ≥ Regional min {fmt(r.regio_min, 0)}: {r.pisteminregio ? 'yes' : 'no'} · ≥ National min {r.national_min != null && r.national_min >= 1000 ? 'n/a' : fmt(r.national_min, 0)}: {r.pisteminnational ? 'yes' : 'no'}</li>
                                 <li>Competition team flag: Regional {r.comp_regionalteam ? 'yes' : 'no'} · National {r.comp_nationalteam ? 'yes' : 'no'}</li>
                                 {(r.inputs.foreign || r.foreign_any_year) && <li className="text-gray-600">Foreign → National not possible</li>}
-                                {r.inputs.withdrawn && <li className="text-gray-600">Withdrawn → no card</li>}
+                                {r.inputs.withdrawn === 'full' && <li className="text-gray-600">Withdrawn (full) → no card</li>}
+                                {r.inputs.withdrawn === 'national' && <li className="text-gray-600">Withdrawn from National → Regional still possible</li>}
                                 {r.missing.length > 0 && (
                                   <li className="flex items-center gap-1 text-amber-700"><AlertTriangle size={12} /> missing: {r.missing.map(m => FIELD_LABELS[m as SocField]?.label || m).join(', ')}</li>
                                 )}

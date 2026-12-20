@@ -368,6 +368,8 @@ async def save_sporttest(
     """Save (upsert) Sporttest values for one athlete & year. Only the disciplines present in `values` are touched;
     a null value removes that discipline. Aggregates are recomputed immediately. Admin only."""
     _require_admin(current_user)
+    from app.services import piste_years
+    piste_years.require_open(db, payload.year, "Sporttest values")
     try:
         athletes = _athletes_map(db)
         athlete = athletes.get(payload.athlete_id.upper())
@@ -431,6 +433,8 @@ async def delete_sporttest(
 ):
     """Delete all Sporttest rows (incl. aggregates) of one athlete for one year. Admin only."""
     _require_admin(current_user)
+    from app.services import piste_years
+    piste_years.require_open(db, year, "Sporttest values")
     try:
         n = db.execute_update("DELETE FROM pisteresults WHERE athlete_id = ? AND TestYear = ?", (athlete_id.upper(), str(year)))
         logger.info(f"Deleted sporttest {year} for athlete {athlete_id}: {n} rows")
@@ -448,11 +452,13 @@ async def recalculate_year(
     """Admin tool: recompute points, categories and aggregates for a whole year (after scoretable/agecategory changes).
     Historic years (< NEW_AVERAGE_RULE_FROM_YEAR) are frozen and cannot be recalculated."""
     _require_admin(current_user)
+    from app.services import piste_years
     if year < NEW_AVERAGE_RULE_FROM_YEAR:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
             detail=f"Jahr {year} ist eingefroren – Neuberechnung ist erst ab {NEW_AVERAGE_RULE_FROM_YEAR} möglich.",
         )
+    piste_years.require_open(db, year, "Sporttest values")
     try:
         athletes = _athletes_map(db)
         cats = _load_age_categories(db)

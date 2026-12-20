@@ -32,6 +32,8 @@ RESILIENCE_ITEMS = ("q1", "q6")
 BIOAGE_VALUES = {"q1": -1.0, "q2": -0.5, "q3": 0.5, "q4": 1.0}
 MIRWALD_VALUES = {"3": 1.0, "2": 0.0, "1": -1.0}
 FLAG_KINDS = {"injured": "injuryflags", "foreign": "foreignflags", "withdrawn": "withdrawflags"}
+# withdrawn levels: "full" = no card at all (v2 "withdrawn"), "national" = no National card, Regional still possible
+WITHDRAWN_LEVELS = {"withdrawn": "full", "withdrawn_national": "national"}
 SOC_FIELDS = ("competitions", "compenhancement", "quality", "piste", "trainingperf", "resilience",
               "trainingtime", "trainingsince", "toolenvironment", "bioagevalue", "mirwaldvalue")
 
@@ -55,7 +57,7 @@ def load_inputs(db: DatabaseConnection, year: int) -> Dict[Tuple[str, str], dict
     def entry(first, last):
         return out.setdefault((_norm(first), _norm(last)), {
             "q": {f"q{i}": None for i in range(1, 11)}, "trainingtime": None, "trainingsince": None,
-            "environment": None, "mirwald": None, "injured": False, "foreign": False, "withdrawn": False,
+            "environment": None, "mirwald": None, "injured": False, "foreign": False, "withdrawn": None,
         })
 
     for r in db.execute_query(
@@ -84,7 +86,9 @@ def load_inputs(db: DatabaseConnection, year: int) -> Dict[Tuple[str, str], dict
     ):
         e = entry(r["first_name"], r["last_name"])
         kind = _norm(r.get("quality"))
-        if kind in e:
+        if kind in WITHDRAWN_LEVELS:
+            e["withdrawn"] = WITHDRAWN_LEVELS[kind]
+        elif kind in ("injured", "foreign"):
             e[kind] = True
     return out
 
@@ -149,17 +153,30 @@ def save_inputs(db: DatabaseConnection, athlete: dict, year: int, data: dict) ->
     for kind, marker in FLAG_KINDS.items():
         if kind not in data:
             continue
+        value = data[kind]
+        if kind == "withdrawn":
+            # accepted: None/False/"" (not withdrawn), True/"full", "national"
+            level = "full" if value is True else (str(value).strip().lower() if value else "")
+            if level not in ("", "full", "national"):
+                raise ValueError("withdrawn must be 'full', 'national' or empty")
+            quality = {"full": "withdrawn", "national": "withdrawn_national"}.get(level)
+        else:
+            quality = kind if value else None
         existing = db.execute_query(
             "SELECT id FROM socadditionalvalues WHERE first_name = ? AND last_name = ? AND PisteYear = ? AND toolenvironment = ?",
             (first, last, y, marker),
         )
-        if data[kind] and not existing:
+        if quality and existing:
+            db.execute_update("UPDATE socadditionalvalues SET quality = ? WHERE id = ?", (quality, existing[0]["id"]))
+            for row in existing[1:]:
+                db.execute_update("DELETE FROM socadditionalvalues WHERE id = ?", (row["id"],))
+        elif quality and not existing:
             new_id = (db.execute_query("SELECT ISNULL(MAX(id), 0) AS m FROM socadditionalvalues")[0]["m"] or 0) + 1
             db.execute_update(
                 "INSERT INTO socadditionalvalues (id, first_name, last_name, PisteYear, toolenvironment, quality) VALUES (?, ?, ?, ?, ?, ?)",
-                (new_id, first, last, y, marker, kind),
+                (new_id, first, last, y, marker, quality),
             )
-        elif not data[kind] and existing:
+        elif not quality and existing:
             for row in existing:
                 db.execute_update("DELETE FROM socadditionalvalues WHERE id = ?", (row["id"],))
 
@@ -220,16 +237,18 @@ def _load_team_flags(db: DatabaseConnection, year: int) -> Dict[Tuple[str, str],
 
 
 def _talent_card(total: float, minima: Tuple[Optional[float], Optional[float]], nt: bool, rt: bool,
-                 foreign: bool, withdrawn: bool) -> dict:
+                 foreign: bool, withdrawn: Optional[str]) -> dict:
+    """withdrawn: None | "full" (no card) | "national" (no National card, Regional still possible)."""
     regio_min, national_min = minima
     min_regio = regio_min is not None and total >= regio_min
     min_national = national_min is not None and total >= national_min
     comp_nt, comp_rt = nt, rt
-    if foreign and comp_nt:            # foreign athletes cannot get National
+    no_national = foreign or withdrawn == "national"
+    if no_national and comp_nt:        # foreign / withdrawn-from-national athletes cannot get National
         comp_nt, comp_rt = False, True
-    if withdrawn:
+    if withdrawn == "full":
         card = "noCard"
-    elif foreign and min_national and nt:
+    elif no_national and min_national and nt:
         card = "Regional"
     elif min_national and comp_nt:
         card = "National"
@@ -296,7 +315,7 @@ def compute_soc(db: DatabaseConnection, year: int, top3_by: str = scoring.TOP3_B
         }
         total = round(sum(v for v in values.values() if v is not None), 1)
         nt, rt = team_flags.get(key, (False, False))
-        flags = {k: bool((inp or {}).get(k)) for k in ("injured", "foreign", "withdrawn")}
+        flags = {"injured": bool((inp or {}).get("injured")), "foreign": bool((inp or {}).get("foreign")), "withdrawn": (inp or {}).get("withdrawn")}
         card = _talent_card(total, minpoints.get(age, (None, None)), nt, rt, flags["foreign"], flags["withdrawn"])
         if card["talentcard"] == "National" and key in foreign_any:
             card["talentcard"] = "Regional"

@@ -15,7 +15,7 @@ import { Loader, Save, X, Lock } from 'lucide-react';
 type Draft = Record<string, string | boolean>;
 
 const NUMERIC_KEYS = ['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7', 'q8', 'q9', 'q10', 'trainingtime', 'trainingsince', 'environment', 'mirwald'];
-const FLAG_KEYS = ['injured', 'foreign', 'withdrawn'] as const;
+const FLAG_KEYS = ['injured', 'foreign'] as const;
 
 export const PisteInputsPage: React.FC = () => {
   const { hasRole } = useAuth();
@@ -30,6 +30,7 @@ export const PisteInputsPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [saving, setSaving] = useState<string | null>(null);
+  const [frozen, setFrozen] = useState(false);
 
   useEffect(() => {
     Promise.all([socService.getInputsConfig(), pisteService.getYears()])
@@ -47,7 +48,9 @@ export const PisteInputsPage: React.FC = () => {
     setIsLoading(true);
     setError('');
     try {
-      setRows(await socService.getInputs(year));
+      const res = await socService.getInputs(year);
+      setRows(res.rows);
+      setFrozen(res.frozen);
       setDrafts({});
     } catch (err: any) {
       setError(err.message);
@@ -65,7 +68,6 @@ export const PisteInputsPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [year]);
 
-  const frozen = !!config && year <= config.frozen_until_year;
   const canEdit = isAdmin && !frozen;
 
   const visible = useMemo(() => {
@@ -78,6 +80,7 @@ export const PisteInputsPage: React.FC = () => {
     if (d !== undefined) return d;
     const v = r[key];
     if (FLAG_KEYS.includes(key as typeof FLAG_KEYS[number])) return !!v;
+    if (key === 'withdrawn') return v == null ? '' : String(v);
     return v == null ? '' : String(v);
   };
 
@@ -92,6 +95,10 @@ export const PisteInputsPage: React.FC = () => {
     for (const [key, v] of Object.entries(changes)) {
       if (FLAG_KEYS.includes(key as typeof FLAG_KEYS[number])) {
         (payload as Record<string, unknown>)[key] = !!v;
+        continue;
+      }
+      if (key === 'withdrawn') {
+        (payload as Record<string, unknown>)[key] = String(v);
         continue;
       }
       const text = String(v).trim().replace(',', '.');
@@ -111,7 +118,7 @@ export const PisteInputsPage: React.FC = () => {
     try {
       await socService.saveInputs(r.athlete_id, year, payload);
       const fresh = await socService.getInputs(year);
-      setRows(fresh);
+      setRows(fresh.rows);
       setDrafts(prev => { const n = { ...prev }; delete n[r.athlete_id]; return n; });
     } catch (err: any) {
       setError(err.message);
@@ -169,7 +176,7 @@ export const PisteInputsPage: React.FC = () => {
           <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="Name or club..." className="w-full px-3 py-2 border rounded-md" />
         </div>
         {frozen && (
-          <span className="flex items-center gap-1 text-sm text-gray-500 pb-2"><Lock size={14} /> {year} is frozen (read-only)</span>
+          <span className="flex items-center gap-1 text-sm text-gray-500 pb-2"><Lock size={14} /> Piste year {year} is closed (read-only)</span>
         )}
       </div>
 
@@ -195,9 +202,9 @@ export const PisteInputsPage: React.FC = () => {
                 <th className="px-1 py-2 text-right" title="Year the athlete started training">since</th>
                 <th className="px-1 py-2 text-left" title="Environment 0–2">Env.</th>
                 <th className="px-1 py-2 text-left" title="Mirwald biological development stage 1–3">Mirwald</th>
-                <th className="px-1 py-2 text-center">Injured</th>
-                <th className="px-1 py-2 text-center">Foreign</th>
-                <th className="px-1 py-2 text-center">Withdrawn</th>
+                <th className="px-1 py-2 text-center" title="Information only – no effect on the card">Injured</th>
+                <th className="px-1 py-2 text-center" title="No National card possible (max. Regional)">Foreign</th>
+                <th className="px-1 py-2 text-left" title="Full = no card; National only = Regional card still possible">Withdrawn</th>
                 {canEdit && <th className="px-2 py-2" />}
               </tr>
             </thead>
@@ -220,6 +227,16 @@ export const PisteInputsPage: React.FC = () => {
                         <input type="checkbox" checked={!!value(r, k)} onChange={e => setDraft(r, k, e.target.checked)} disabled={!canEdit} />
                       </td>
                     ))}
+                    <td className="px-1 py-1">
+                      <select
+                        value={String(value(r, 'withdrawn'))}
+                        onChange={e => setDraft(r, 'withdrawn', e.target.value)}
+                        disabled={!canEdit}
+                        className="px-1.5 py-1 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-purple-600 disabled:bg-gray-50"
+                      >
+                        {config.withdrawn_options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      </select>
+                    </td>
                     {canEdit && (
                       <td className="px-2 py-1 text-right">
                         <button onClick={() => saveRow(r)} disabled={!dirty || saving === r.athlete_id} title="Save row" className="p-1.5 rounded bg-purple-600 text-white disabled:opacity-30 hover:bg-purple-700">

@@ -85,6 +85,21 @@ Card: `pisteminregio/national` from `pisterefminpoints[age]` **and** competition
 Verified: for 2026 the live v3 result gives **the same talent card as v2 for all 76 comparable athletes**; the v2-reproducible components (training, resilience, since, environment, bio, Mirwald) match exactly.
 Differences to v2: athletes with a Sporttest but without competition results are included (v2 skipped them); no delete-and-rebuild; admin **"Publish {year} to v2 table"** writes the live values into `socadditionalvalues` for the old tool's views (years ≥ 2027 only).
 
+### Piste year lifecycle (open → closed) — **implemented 2026-12-20**
+Table `piste_years` (`sqltables/create_piste_years_v3.sql`; 2024–2026 seeded as closed = "evaluated with v2").
+- **Open year**: everything is computed live on every page view (Sporttest aggregates are stored on save; Top 3 / development / quality / SOC / card are calculated from the current data and the current reference tables).
+- **Close Piste year** (admin, Piste → SOC & Talent Card): writes the final snapshot into the v2 tables (`socadditionalvalues` for SOC + card, `pisterefcompresults` for the Top 3) and sets the year to `closed`. From then on the year is **read-only** (no Sporttest / result / input changes, no recalculation) and the SOC and Competition-evaluation pages show the **snapshot**, so later changes to score or reference tables never alter a finished year. **Reopen** is possible for years ≥ 2027 (recomputes live again until closed anew). Years ≤ 2026 are hard-frozen.
+- "Publish to v2 table" (open years) writes the live SOC values without closing – only needed while the old tool's SOC views are still used.
+- Performance: live SOC for ~80 athletes takes 1–3 s; closed years are plain reads.
+
+### Status flags (Inputs) — rules
+| Flag | Effect on the card |
+|---|---|
+| Injured | information only (as in v2) |
+| Foreign | no National card; if the National conditions are met the athlete gets Regional. Applies if the athlete was flagged foreign in **any** year (v2 guard kept). |
+| Withdrawn – **National only** | no National card, Regional still possible (new 2026-12-20; stored as `quality = withdrawn_national` in the v2 flag row) |
+| Withdrawn – **Full** | no card (v2 "withdrawn") |
+
 ### Step 5 – Reference data maintenance (admin)
 - scoretables, agecategories, pisterefminpoints, pisterefcomppoints, selectionpoints, thresholds – editable tables with history.
 

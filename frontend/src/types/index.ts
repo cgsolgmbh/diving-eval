@@ -233,6 +233,17 @@ export interface CompetitionEvaluationRow {
 
 // ---- Piste inputs & SOC ----
 
+/** "full" = no card at all, "national" = no National card (Regional still possible) */
+export type WithdrawnLevel = 'full' | 'national';
+
+export interface PisteYearStatus {
+  year: number;
+  status: 'open' | 'closed';
+  closed_at?: string | null;
+  closed_by?: string | null;
+  note?: string | null;
+}
+
 export interface PisteInputsConfig {
   questionnaire: { key: string; label: string; group: 'trainingperf' | 'resilience' }[];
   item_min: number;
@@ -240,7 +251,9 @@ export interface PisteInputsConfig {
   item_step: number;
   environment: number[];
   mirwald: number[];
+  withdrawn_options: { value: '' | WithdrawnLevel; label: string }[];
   frozen_until_year: number;
+  years: Record<string, PisteYearStatus>;
 }
 
 export interface PisteInputsRow {
@@ -259,7 +272,7 @@ export interface PisteInputsRow {
   mirwald: number | null;
   injured: boolean;
   foreign: boolean;
-  withdrawn: boolean;
+  withdrawn: WithdrawnLevel | null;
   has_data: boolean;
   [key: string]: unknown;
 }
@@ -287,7 +300,7 @@ export interface SocRow {
     mirwald: number | null;
     injured: boolean;
     foreign: boolean;
-    withdrawn: boolean;
+    withdrawn: WithdrawnLevel | null;
   };
   competition: { refaverage: number | null; development_pct: number | null; quality_pct: number | null; results_count: number } | null;
   regio_min: number | null;
@@ -298,6 +311,8 @@ export interface SocRow {
   comp_regionalteam: boolean;
   talentcard: 'National' | 'Regional' | 'noCard';
   foreign_any_year?: boolean;
+  /** true when the row comes from the closed-year snapshot (socadditionalvalues) */
+  snapshot?: boolean;
 }
 
 export interface Judge {

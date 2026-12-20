@@ -20,6 +20,7 @@ export const PisteCompetitionPage: React.FC = () => {
   const [year, setYear] = useState<number>(parseInt(searchParams.get('year') || '', 10) || new Date().getFullYear());
   const [rows, setRows] = useState<CompetitionEvaluationRow[]>([]);
   const [settings, setSettings] = useState<Record<string, unknown>>({});
+  const [frozen, setFrozen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -44,6 +45,7 @@ export const PisteCompetitionPage: React.FC = () => {
         if (cancelled) return;
         setRows(res.data || []);
         setSettings(res.settings || {});
+        setFrozen(!!(res as unknown as { frozen?: boolean }).frozen);
       })
       .catch(err => !cancelled && setError(err.message))
       .finally(() => !cancelled && setIsLoading(false));
@@ -96,6 +98,11 @@ export const PisteCompetitionPage: React.FC = () => {
         </div>
       </div>
 
+      {frozen && (
+        <div className="mb-3 p-3 bg-gray-100 border border-gray-200 rounded text-xs text-gray-700">
+          🔒 Piste year {year} is closed – this is the snapshot written at closing time (same data as the old tool), not a live calculation.
+        </div>
+      )}
       <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded text-xs text-blue-800">
         Rules: Top 3 by {settings.top3_by === 'points' ? 'raw points' : '% of the age reference'} across all heights ·
         quality {settings.quality_method === 'top_discipline' ? 'with the reference of the best result\'s discipline' : 'per result with its own discipline reference'} ·

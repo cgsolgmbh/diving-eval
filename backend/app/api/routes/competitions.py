@@ -402,12 +402,10 @@ def _result_pisteyear(db: DatabaseConnection, competition_name: str) -> Optional
     return _to_int(rows[0]["pisteyear"]) if rows else None
 
 
-def _require_not_frozen(pisteyear: Optional[int]) -> None:
-    if pisteyear is not None and pisteyear <= FROZEN_UNTIL_YEAR:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            detail=f"Piste year {pisteyear} is frozen – results of historic years cannot be changed in v3.",
-        )
+def _require_not_frozen(db: DatabaseConnection, pisteyear: Optional[int]) -> None:
+    """Results of closed Piste years (<= FROZEN_UNTIL_YEAR or closed in piste_years) cannot be changed."""
+    from app.services import piste_years
+    piste_years.require_open(db, pisteyear, "results")
 
 
 @router.post("/competition-results", status_code=status.HTTP_201_CREATED)
@@ -420,7 +418,7 @@ async def create_result(
     _require_admin(current_user)
     try:
         v = _validate_result_payload(db, payload)
-        _require_not_frozen(v["competition"]["pisteyear"])
+        _require_not_frozen(db, v["competition"]["pisteyear"])
         a = v["athlete"]
         dup = db.execute_query(
             "SELECT id FROM compresults WHERE first_name = ? AND last_name = ? AND Competition = ? AND Discipline = ? AND PreFin = ?",
@@ -461,9 +459,9 @@ async def update_result(
         existing = _result_row(db, result_id)
         if not existing:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Result not found")
-        _require_not_frozen(_result_pisteyear(db, existing.get("competition")))
+        _require_not_frozen(db, _result_pisteyear(db, existing.get("competition")))
         v = _validate_result_payload(db, payload)
-        _require_not_frozen(v["competition"]["pisteyear"])
+        _require_not_frozen(db, v["competition"]["pisteyear"])
         a = v["athlete"]
         db.execute_update(
             "UPDATE compresults SET first_name = ?, last_name = ?, Competition = ?, Discipline = ?, CategoryStart = ?, PreFin = ?, Points = ?, Difficulty = ?, sex = ? WHERE id = ?",
@@ -491,7 +489,7 @@ async def delete_result(
         existing = _result_row(db, result_id)
         if not existing:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Result not found")
-        _require_not_frozen(_result_pisteyear(db, existing.get("competition")))
+        _require_not_frozen(db, _result_pisteyear(db, existing.get("competition")))
         db.execute_update("DELETE FROM compresults WHERE id = ?", (result_id,))
         logger.info(f"Deleted result {result_id} ({existing.get('first_name')} {existing.get('last_name')}, {existing.get('competition')})")
     except HTTPException:
@@ -510,7 +508,7 @@ async def recalculate_results(
 ):
     """Admin tool: recompute the derived fields of all results of a Piste year (after limit/reference changes). Frozen years refused."""
     _require_admin(current_user)
-    _require_not_frozen(year)
+    _require_not_frozen(db, year)
     try:
         from app.services import competition_scoring as scoring
 

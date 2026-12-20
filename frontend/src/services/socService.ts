@@ -1,9 +1,9 @@
 /**
- * Piste – additional inputs (questionnaire, environment, Mirwald, flags) and SOC / Talent Card
+ * Piste – additional inputs (questionnaire, environment, Mirwald, flags), SOC / Talent Card, year status
  */
 
 import { api } from './api';
-import { PisteInputsConfig, PisteInputsRow, SocRow } from '../types';
+import { PisteInputsConfig, PisteInputsRow, PisteYearStatus, SocRow, WithdrawnLevel } from '../types';
 
 const detail = (error: any, fallback: string) => new Error(error.response?.data?.detail || fallback);
 
@@ -16,7 +16,15 @@ export interface InputsPayload {
   mirwald?: number | null;
   injured?: boolean;
   foreign?: boolean;
-  withdrawn?: boolean;
+  withdrawn?: WithdrawnLevel | '';
+}
+
+export interface SocResponse {
+  rows: SocRow[];
+  fields: string[];
+  frozen: boolean;
+  source: 'live' | 'snapshot';
+  yearStatus: PisteYearStatus | null;
 }
 
 export const socService = {
@@ -25,10 +33,10 @@ export const socService = {
     return response.data;
   },
 
-  async getInputs(year: number): Promise<PisteInputsRow[]> {
+  async getInputs(year: number): Promise<{ rows: PisteInputsRow[]; frozen: boolean }> {
     try {
-      const response = await api.get<{ data: PisteInputsRow[] }>(`/piste/inputs?year=${year}`);
-      return response.data || [];
+      const response = await api.get<{ data: PisteInputsRow[]; frozen: boolean }>(`/piste/inputs?year=${year}`);
+      return { rows: response.data || [], frozen: !!response.frozen };
     } catch (error: any) {
       throw detail(error, 'Could not load inputs');
     }
@@ -43,10 +51,10 @@ export const socService = {
     }
   },
 
-  async getSoc(year: number): Promise<{ rows: SocRow[]; fields: string[] }> {
+  async getSoc(year: number): Promise<SocResponse> {
     try {
-      const response = await api.get<{ data: SocRow[]; fields: string[] }>(`/piste/soc?year=${year}`);
-      return { rows: response.data || [], fields: response.fields || [] };
+      const response = await api.get<{ data: SocRow[]; fields: string[]; frozen: boolean; source: 'live' | 'snapshot'; year_status: PisteYearStatus | null }>(`/piste/soc?year=${year}`);
+      return { rows: response.data || [], fields: response.fields || [], frozen: !!response.frozen, source: response.source, yearStatus: response.year_status };
     } catch (error: any) {
       throw detail(error, 'Could not compute SOC');
     }
@@ -58,6 +66,28 @@ export const socService = {
       return response.data;
     } catch (error: any) {
       throw detail(error, 'Publish failed');
+    }
+  },
+
+  async getYearStatus(): Promise<Record<string, PisteYearStatus>> {
+    const response = await api.get<{ data: Record<string, PisteYearStatus> }>('/piste/years/status');
+    return response.data || {};
+  },
+
+  async closeYear(year: number, note?: string): Promise<{ year: number; soc_rows: number; top3_rows: number; closed_at: string }> {
+    try {
+      const response = await api.post<{ data: { year: number; soc_rows: number; top3_rows: number; closed_at: string } }>(`/piste/years/${year}/close`, { note: note || null });
+      return response.data;
+    } catch (error: any) {
+      throw detail(error, 'Could not close year');
+    }
+  },
+
+  async reopenYear(year: number): Promise<void> {
+    try {
+      await api.post(`/piste/years/${year}/reopen`, {});
+    } catch (error: any) {
+      throw detail(error, 'Could not reopen year');
     }
   },
 };

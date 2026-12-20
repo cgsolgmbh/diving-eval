@@ -38,6 +38,7 @@ It complements `PROJECT_STRUCTURE_V3.md` (architecture) and the logic docs in th
 | `people_roles` | Extra roles per person: `Judge`, `Coach`, `Chef of Sport`, `President`, `Club Contact`. `person_id` = `athletes.id` **or** `people.id` (no FK on purpose) → **any person can have any combination of roles**, incl. Athlete + Judge. |
 | `judges` | Judge data: `judge_level` (diploma, free text), `status` active/inactive, `last_course_date` (refresher course/test due every **2 years**), notes. |
 | `judge_evaluations` | Evaluations at competitions: date, competition (text, optional `competition_id`), `percent_achieved`, `passed` (not yet used), notes. |
+| `piste_years` | Piste year status `open` / `closed` (+ closed_at / closed_by / note). Created 2026-12-20 with `sqltables/create_piste_years_v3.sql`; 2024–2026 seeded as closed. |
 
 The script is idempotent and contains no destructive statements. `appsvc_user` gets access automatically (role membership).
 
@@ -120,7 +121,7 @@ Detailed rules and decisions: **`docs/PISTE_V3_PLAN.md`**. Everything is compute
 | Piste → Inputs (`/piste/inputs`) | `routes/piste_soc.py` + `services/soc.py` | Questionnaire Q1–Q10, hours/week, start year, environment, Mirwald, flags – stored in the v2 tables. |
 | Piste → SOC & Talent Card (`/piste/soc`) | same | 11 components, total (max 87), minimums by age, competition team flags, card decision; expandable breakdown; "Publish to v2 table" writes `socadditionalvalues`. 2026 cards identical to v2. |
 
-Frozen years: Piste years ≤ 2026 cannot be changed or recalculated in v3 (`NEW_AVERAGE_RULE_FROM_YEAR = 2027`, `FROZEN_UNTIL_YEAR = 2026`).
+Frozen years: a Piste year is either **open** (live calculation, editable) or **closed** (snapshot in the v2 tables, read-only) – table `piste_years` (`sqltables/create_piste_years_v3.sql`), admin action "Close Piste year" on the SOC page; 2024–2026 are closed by migration and cannot be reopened. Status flags: injured = info only, foreign = max. Regional, withdrawn "national" = max. Regional, withdrawn "full" = no card.
 
 ## 7. Auth (dev state)
 
