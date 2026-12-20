@@ -77,7 +77,16 @@
     # Token als SQL_COPT_SS_ACCESS_TOKEN (1256) an pyodbc.connect(..., attrs_before={1256: token_struct}) übergeben
     ```
 - Der App-Benutzer `appsvc_user` ist `db_datareader` + `db_datawriter` und bekommt Rechte auf neue Tabellen automatisch, darf aber selbst keine Tabellen anlegen.
-- Bisherige v3-Skripte: `sqltables/create_people_v3.sql` (people, people_roles, judges, judge_evaluations – idempotent, rein additiv, ausgeführt am 2026-12-19).
+- Bisherige v3-Skripte (idempotent, rein additiv):
+  - `sqltables/create_people_v3.sql` – people, people_roles, judges, judge_evaluations (ausgeführt 2026-12-19)
+  - `sqltables/create_piste_years_v3.sql` – piste_years (Status offen/geschlossen pro Piste-Jahr, 2024–2026 als geschlossen gesetzt; ausgeführt 2026-12-20)
+
+## v3: Piste-Jahr abschliessen
+
+- Am Ende eines Piste-Jahres (nach Kartenvergabe) in v3 unter **Piste → SOC & Talent Card** als Admin **"Close Piste year {Jahr}"** drücken.
+- Das schreibt den finalen Stand (SOC, Karten, Top 3) in `socadditionalvalues` und `pisterefcompresults` und sperrt das Jahr. Spätere Änderungen an Bewertungs- oder Referenztabellen wirken sich nicht mehr auf dieses Jahr aus.
+- Korrekturen danach: **"Reopen"** (nur für Jahre ab 2027), korrigieren, erneut schliessen.
+- Details: `docs/PISTE_V3_PLAN.md`, Abschnitt "Piste year lifecycle".
 - Reservierte Wörter beachten: Spalten nicht `percent` o. ä. nennen (→ `percent_achieved`).
 
 ---
