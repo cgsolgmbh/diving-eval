@@ -38,10 +38,8 @@ const menus: NavMenu[] = [
     icon: '🏊',
     roles: ['admin', 'federation', 'club', 'athlete'],
     items: [
-      { label: 'Piste Results', href: '/piste/results', roles: ['admin', 'federation', 'club', 'athlete'] },
-      { label: 'Record Results', href: '/piste/results/new', roles: ['admin', 'federation'] },
-      { label: 'Edit Results', href: '/piste/results/edit', roles: ['admin', 'federation'] },
-      { label: 'Reference Data', href: '/piste/reference', roles: ['admin', 'federation'] },
+      { label: 'Sporttest', href: '/piste/results', roles: ['admin', 'federation', 'club', 'athlete'] },
+      { label: 'Station entry', href: '/piste/results?mode=station', roles: ['admin'] },
     ],
   },
   {

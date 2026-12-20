@@ -1,0 +1,89 @@
+# Piste in v3 – Plan & Decisions
+
+> Status: Plan (2026-12-20). Source: v2 `app.py` analysis, `HowTo.docx` (v2 user manual), live DB inspection.
+> Piste = selection basis for the **Swiss Olympic Talent Card** (Regional / National) of juniors.
+> Guiding rule from the product owner: **v2 may be simplified – compute on save, store in one obvious place, no manual "recalculate" buttons in daily use.**
+
+> ⚠️ `docs/PISTE_TABLE_SCHEMAS.md` describes the Sporttest storage **wrongly** (it assumed wide columns in `socadditionalvalues`). The real model is below. The real DDL is in `sqltables/create_tables_azure.sql`.
+
+---
+
+## 1. What Piste consists of (v2 reality)
+
+| Element | Input | Stored in (v2) | Converted to points via |
+|---|---|---|---|
+| **Sporttest** | 15 physical tests per athlete & year | `pisteresults` (one row per athlete × discipline × TestYear: `raw_result`, `points`, `category`, `sex`) | `scoretables` (discipline × category × sex → 1..5 points) → aggregate rows `PisteTotalPoints`, `PistePointsDurchschnitt`, `PisteTotalinPoints` → SOC field `piste` |
+| Competition performance | `compresults` (Top3 of the year vs. age reference `pisterefcomppoints`) | `pisterefcompresults` (refaverage, pointsaverageref%, performance) | scoretables `CompPerfPointsCalc` → `competitions`, `CompPerfQualityCalc` → `quality`, `CompPerfEnhance` → `compenhancement` |
+| Training questionnaire | q1..q10 (0–5), hours/week, training since | `trainingsperformance` | `trainingperf = q2+q3+q4+q5+q7+q8+q9+q10`, `resilience = q1+q6`, `pistereftrainingtime`, `pistereftrainingsince` |
+| Environment | 0–100 | `pisteenvironment.toolenvvalue` | taken as is |
+| Biology | birth quarter (q1..q4), Mirwald stage (1/2/3) | `athletes.bioage`, `pistemirwald` | `{q1:-1,q2:-0.5,q3:+0.5,q4:+1}`, `{3:+1,2:0,1:-1}` |
+| Status flags | injured / foreign / withdrawn per year | pseudo-rows in `socadditionalvalues` (`toolenvironment` = `injuryflags`/`foreignflags`/`withdrawflags`) | withdrawn → noCard; foreign → max. Regional; injured → display only |
+| **SOC total** | sum of the 11 fields above | `socadditionalvalues` (one row per athlete × PisteYear) | `pisterefminpoints` by age → `pisteminregio` / `pisteminnational` |
+| **Talent Card** | SOC minimum **and** competition team flag (`CompPointsNationalTeam` / `CompPointsRegionalTeam` from `compresults.NationalTeam/RegionalTeam`, 90 % / 70 % of reference) | `socadditionalvalues.talentcard` = National / Regional / noCard | both conditions in the same PisteYear |
+
+v2 order of operations: Sporttest entry → "Piste Punkte neu berechnen" (creates the aggregate rows!) → competition results → "Wettkampfbewertung" (team flags) → "Piste RefPoint Analyse" (percent, Top3, development) → optional inputs → "SOC Full Calculation" (deletes & rebuilds the year).
+
+---
+
+## 2. Sporttest rules (exact, from v2 code)
+
+- **Category** = `agecategories` row with `min_age ≤ (TestYear − vintage) ≤ max_age` (Jugend D 1–11, C 12–13, B 14–15, A 16–18, Elite 19+).
+- **Sex** from `athletes.sex` (`male`/`female`); `scoretables.sex` is `Male`/`Female`.
+- **Points**: exact match on `discipline_id`, `category`, `sex`; first range (ascending `result_min`) with `result_min ≤ raw ≤ result_max` (inclusive) → `points`; no interpolation, no rounding; **no match → 0**.
+- **No points** for `BodySize`, `UpperBodySize`, `BodyWeight` (measurements only).
+- `raw = 9999` meant "not performed" → 0 points (the guard was effectively broken in v2).
+- Values `≤ 0` are not saved.
+- Storage: upsert on `(athlete_id, discipline_id, TestYear)`; `TestYear` stored as text; no timestamp.
+- **Aggregates** (v2 only in the recalculation step): `single = points of non-excluded disciplines where points ≠ 0`;
+  `PisteTotalPoints = round(sum, 2)`; `avg = round(sum / count, 2)`; `PistePointsDurchschnitt.raw = avg`;
+  `PisteTotalinPoints.points = scoretable(PisteTotalinPoints, avg)` with "next higher band if in a gap" → this is the **`piste`** value of the SOC.
+- 2026 reality check: 68 athletes, 17 test disciplines; `PisteTotalPoints` 20–60, `PistePointsDurchschnitt` 1.8–4.6.
+
+### Known v2 inconsistencies → **v3 decisions (proposed)**
+
+| Topic | v2 | v3 proposal |
+|---|---|---|
+| "not performed" | raw 9999 | **kept: raw 9999 = "n/a" (not performed / injured)** – v2 still reads the same table. UI offers an `n/a` button / accepts `n/a`, `x`, `-`; CSV import: empty cell = n/a. "Not entered yet" = no row. |
+| zero-point disciplines in the average | excluded from sum **and** count | **DECIDED 2026-12-20:** from **Piste year 2027** a performed discipline with 0 points **counts** (0 is a real result); only n/a is excluded. **Years ≤ 2026 are frozen**: they keep the v2 rule (also when a value is corrected later) and cannot be recalculated in v3. Background: 2026 has 60 raw-0 rows for 302c/402c in Jugend C/D (= not performed; 302c/402c are not part of their test) and 10 real zeros in Jugend A/B. |
+| 302c / 402c for Jugend C / D | entered as 0 | **not part of the test** → fields disabled in the UI, stored as n/a if sent |
+| Rounding of avg for `piste` | 2 decimals (recalc) vs 1 decimal (SOC) | **2 decimals everywhere** |
+| Scoretable gaps (e.g. 31.05 between band max 31.0 and next min 31.1) | 0 points | round raw to the table's precision (1 decimal) **before** matching |
+| When aggregates are computed | only via manual "recalculate" | **immediately on every save/delete** of a Sporttest (per athlete & year); admin-only "recalculate year" stays as a tool for rule changes |
+| Test name / test date | not stored | **dropped from the form** (no columns; TestYear = PisteYear) |
+| TestYear vs PisteYear | implicitly equal | one field "Piste year" |
+
+---
+
+## 3. Implementation steps
+
+### Step 1 – Sporttest (first)
+Backend (`routes/piste.py`, new module):
+- `GET /api/piste/disciplines` – the 15 input disciplines with unit, order, "scored" flag.
+- `GET /api/piste/sporttest?year=` – one row per athlete: raw + points per discipline, total, average, `piste` points, category.
+- `POST /api/piste/sporttest` – `{athlete_id, year, values:{disciplineName: raw|null}}` → category/sex → points → upsert `pisteresults` → recompute the 3 aggregate rows for that athlete & year. Admin only.
+- `DELETE /api/piste/sporttest/{athlete_id}/{year}` – removes the athlete's rows for that year (+ aggregates).
+- `POST /api/piste/recalculate/{year}` – admin tool after scoretable/agecategory changes.
+Frontend (`PisteResultsPage` → "Sporttest" tab): year selector, matrix athletes × disciplines (points, raw as tooltip), totals, add / edit (reuse `AddSporttestForm` without test name/date, prefilled on edit), delete.
+
+### Step 2 – Competition evaluation (feeds Piste)
+- On saving a `compresults` row: AveragePoints, JEM/EM/WM % and team flags (`selectionpoints`, `agedives`, `kaderthresholds` 90/70 %), `PisteRefPoints{Y}%` from `pisterefcomppoints` (ages 8–19, no synchro for Jugend C/D).
+- Result entry/edit/delete UI on the Competitions page (currently read-only in v3).
+- Top3 / refaverage / performance per athlete & year computed **on the fly** (or cached) instead of the `pisterefcompresults` batch.
+
+### Step 3 – Additional inputs
+- Training questionnaire, environment value, Mirwald stage, injured/foreign/withdrawn per athlete & year – simple forms; proper v3 tables instead of pseudo-rows (migration of existing flags).
+
+### Step 4 – SOC total & Talent Card
+- One service computing the 11 fields + total + minimums + card for athlete & year from the stored inputs (no delete-and-rebuild). Overview page with filters, per-athlete breakdown, export.
+- Athletes with Sporttest but without competition results **do** get a row (v2 skipped them).
+
+### Step 5 – Reference data maintenance (admin)
+- scoretables, agecategories, pisterefminpoints, pisterefcomppoints, selectionpoints, thresholds – editable tables with history.
+
+---
+
+## 4. Open questions for the product owner
+1. Average: exclude disciplines with 0 points (v2) or count them as 0?
+2. Is `BodyWeight` still collected? (not in the v2 form, but a discipline exists)
+3. Elite athletes: Sporttest is junior-only (no scoretable rows for Elite) – hide Elite in the Sporttest UI?
+4. Step 2 thresholds (90 % / 70 %, age-13 rule) – unchanged?

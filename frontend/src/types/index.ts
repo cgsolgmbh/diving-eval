@@ -131,6 +131,62 @@ export interface PisteResult {
   created_at: string;
 }
 
+// ---- Piste / Sporttest (v3) ----
+
+export interface PisteStation {
+  key: string;
+  label: string;
+}
+
+export interface PisteDiscipline {
+  name: string;       // pistedisciplines.name, e.g. "102c", "JumpHeight"
+  label: string;
+  station: string;    // PisteStation.key
+  scored: boolean;    // false for pure measurements (BodySize, ...)
+  step: number;
+  min?: number;
+  max?: number;
+  unit?: string | null;
+  order: number;
+  exists: boolean;
+  /** categories for which this discipline is not part of the test (e.g. 302c/402c for Jugend C/D) */
+  not_applicable_for?: string[];
+}
+
+export interface PisteDisciplineConfig {
+  stations: PisteStation[];
+  disciplines: PisteDiscipline[];
+}
+
+export interface SporttestValue {
+  raw: number | null;
+  points: number | null;
+  category?: string | null;
+  /** raw 9999 = not performed / injured (v2 convention): 0 points, excluded from totals */
+  not_performed?: boolean;
+}
+
+/** Marker value stored for "not performed" (kept from v2 for compatibility) */
+export const SPORTTEST_NOT_PERFORMED = 9999;
+
+export interface SporttestRow {
+  athlete_id: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  club?: string | null;
+  sex: 'M' | 'F' | string;
+  vintage?: number | null;
+  category?: string | null;
+  age?: number | null;
+  values: Record<string, SporttestValue | null>;
+  total: number | null;
+  average: number | null;
+  piste_points: number | null;
+  count: number;
+  has_results: boolean;
+}
+
 export interface Judge {
   id: number;
   name: string;
