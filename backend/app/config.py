@@ -13,11 +13,21 @@ class Settings(BaseSettings):
     db_user: str
     db_password: str
     db_name: str
+    db_driver: str = "auto"          # auto | odbc | pymssql (Azure App Service Linux: pymssql)
 
-    # Azure Entra ID
-    entra_client_id: str
-    entra_client_secret: str
-    entra_tenant_id: str
+    # Authentication
+    # "dev"      – mock login (any e-mail, role from the e-mail), for local development only
+    # "easyauth" – Azure App Service authentication (Entra ID); user + groups from X-MS-CLIENT-PRINCIPAL
+    auth_mode: str = "dev"
+    admin_group_ids: str = ""        # comma-separated Entra group object IDs -> role "admin"
+    federation_group_ids: str = ""   # -> role "federation"
+    club_group_ids: str = ""         # -> role "club"
+    admin_emails: str = ""           # optional comma-separated e-mails that are always admin
+
+    # Azure Entra ID (only used for documentation / future token validation)
+    entra_client_id: str = ""
+    entra_client_secret: str = ""
+    entra_tenant_id: str = ""
 
     # App
     app_env: str = "development"

@@ -1,26 +1,32 @@
-"""FastAPI Application Entry Point."""
+"""FastAPI Application Entry Point.
+
+In production (Azure App Service) the same app also serves the built React frontend from ./static
+(copied there by the deploy script), so API and UI share one origin and one Entra sign-in.
+"""
 
 import logging
-from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pathlib import Path
 from typing import Optional
+
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
 from app.config import settings
-from app.auth.entra_id import auth
+from app.auth.entra_id import auth, get_signed_in_user, is_easyauth
 from app.api.routes import athletes, people, piste, piste_evaluation, piste_soc, competitions, judges, admin
 
-# Configure logging
 logging.basicConfig(level=settings.log_level)
 logger = logging.getLogger(__name__)
 
-# Create FastAPI app
 app = FastAPI(
     title="Diving Evaluation v3",
-    description="Modern platform diving evaluation system",
+    description="Springboard & platform diving evaluation (Swiss Aquatics)",
     version="3.0.0",
 )
 
-# Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -31,45 +37,39 @@ app.add_middleware(
 
 
 class LoginRequest(BaseModel):
-    """Login request model."""
-
     email: str
     password: Optional[str] = None
 
 
-# Health Check Endpoints (BEFORE routers!)
 @app.get("/health")
-async def health_check():
-    """Simple health check."""
-    return {"status": "ok", "app": "Diving Evaluation v3"}
-
-
 @app.get("/api/health")
-async def api_health_check():
-    """API health check."""
-    return {"status": "ok", "app": "Diving Evaluation v3"}
+async def health_check():
+    return {"status": "ok", "app": "Diving Evaluation v3", "auth_mode": "easyauth" if is_easyauth() else "dev"}
 
 
-# Root endpoint
-@app.get("/")
-async def root():
-    """Root endpoint."""
-    return {"message": "Diving Evaluation v3 API", "version": "3.0.0"}
+@app.get("/api/auth/config")
+async def auth_config():
+    """Public: tells the frontend which login flow to use."""
+    return {
+        "mode": "easyauth" if is_easyauth() else "dev",
+        "login_url": "/.auth/login/aad?post_login_redirect_uri=/",
+        "logout_url": "/.auth/logout?post_logout_redirect_uri=/",
+    }
 
 
-# Auth endpoints (frontend calls /api/auth/login, /login kept as alias)
+@app.get("/api/auth/me")
+async def auth_me(user: dict = Depends(get_signed_in_user)):
+    """Currently signed-in user incl. role ("none" = signed in but no access)."""
+    return {"status": "success", "data": user}
+
+
 @app.post("/api/auth/login")
 @app.post("/login")
 async def login(request: LoginRequest):
-    """
-    Login endpoint.
-
-    Accepts JSON body with email and optional password.
-    """
+    """Dev-mode mock login (disabled when AUTH_MODE=easyauth)."""
     return await auth.login(request.email, request.password)
 
 
-# Include API routers
 app.include_router(athletes.router, prefix="/api", tags=["Athletes"])
 app.include_router(people.router, prefix="/api", tags=["People"])
 app.include_router(piste.router, prefix="/api", tags=["Piste"])
@@ -80,27 +80,30 @@ app.include_router(judges.router, prefix="/api", tags=["Judges"])
 app.include_router(admin.router, prefix="/api", tags=["Admin"])
 
 
+# ---------------------------------------------------------------------------
+# Built frontend (production): /assets/* static files, every other non-API path -> index.html (SPA routing)
+# ---------------------------------------------------------------------------
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+if (STATIC_DIR / "index.html").exists():
+    if (STATIC_DIR / "assets").exists():
+        app.mount("/assets", StaticFiles(directory=STATIC_DIR / "assets"), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def spa(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not found")
+        candidate = (STATIC_DIR / full_path).resolve()
+        if full_path and candidate.is_file() and STATIC_DIR in candidate.parents:
+            return FileResponse(candidate)
+        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+else:
+    @app.get("/")
+    async def root():
+        return {"message": "Diving Evaluation v3 API", "version": "3.0.0"}
+
+
 @app.on_event("startup")
 async def startup_event():
-    """Initialize app on startup."""
-    logger.info("🚀 Diving Evaluation v3 starting up...")
-    logger.info(f"Environment: {settings.app_env}")
-    logger.info(f"Debug mode: {settings.app_debug}")
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    """Cleanup on shutdown."""
-    logger.info("🛑 Diving Evaluation v3 shutting down...")
-
-
-if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run(
-        "main:app",
-        host="0.0.0.0",
-        port=8000,
-        reload=settings.app_debug,
-        log_level=settings.log_level.lower(),
-    )
+    logger.info("Diving Evaluation v3 starting up")
+    logger.info(f"Environment: {settings.app_env} | auth: {settings.auth_mode} | frontend bundled: {(STATIC_DIR / 'index.html').exists()}")

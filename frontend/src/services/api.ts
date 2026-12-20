@@ -31,8 +31,9 @@ class ApiClient {
     this.client.interceptors.response.use(
       (response) => response,
       (error: AxiosError) => {
-        if (error.response?.status === 401) {
-          // Token expired, logout
+        const url = error.config?.url || '';
+        // /auth/me and /auth/config handle 401 themselves (not signed in yet)
+        if (error.response?.status === 401 && !url.includes('/auth/') && window.location.pathname !== '/login') {
           localStorage.removeItem('auth_token');
           window.location.href = '/login';
         }

@@ -2,7 +2,7 @@
 
 Modern, role-based springboard & platform diving (Wasserspringen) evaluation system built with **React + FastAPI + Azure SQL**.
 
-**Status**: ✅ People, Judges, Clubs, Competitions and Piste (Sporttest, competition evaluation, inputs, SOC & Talent Card, year closing) are live on the production DB (Admin-only writes). Piste 2027 runs in v3.
+**Status**: ✅ People, Judges, Clubs, Competitions and Piste (Sporttest, competition evaluation, inputs, SOC & Talent Card, year closing) are live on the production DB (Admin-only writes). Piste 2027 runs in v3. Production: https://app-skthun-divingeval-v3.azurewebsites.net (Entra sign-in), v2 remains as fallback.
 
 ---
 
@@ -11,6 +11,7 @@ Modern, role-based springboard & platform diving (Wasserspringen) evaluation sys
 - **Backend**: `backend/README.md` - FastAPI setup & API docs
 - **Frontend**: `frontend/README.md` - React setup & component guide
 - **Documentation**: 
+  - `docs/PRODUCTION_V3.md` - **Production: URL, Entra sign-in & groups, adding users, deployment, rollback to v2**
   - `docs/V3_IMPLEMENTATION_STATUS.md` - **What is live, data model, API, decisions, open points (start here)**
   - `docs/PISTE_V3_PLAN.md` - **Piste in v3: rules, decisions, year lifecycle (Sporttest, competition evaluation, inputs, SOC & Talent Card)**
   - `docs/PISTE_LOGIC_TEMPLATE.md` - Piste workflow documentation (early draft)

@@ -81,6 +81,10 @@
   - `sqltables/create_people_v3.sql` – people, people_roles, judges, judge_evaluations (ausgeführt 2026-12-19)
   - `sqltables/create_piste_years_v3.sql` – piste_years (Status offen/geschlossen pro Piste-Jahr, 2024–2026 als geschlossen gesetzt; ausgeführt 2026-12-20)
 
+## v3: Produktivbetrieb
+
+v3 läuft als eigene Web-App `app-skthun-divingeval-v3` neben v2 (gleiche DB). Deployment mit `scripts/deploy_v3.sh`, Benutzer über Entra-Gruppen, Rollback = v2-URL verwenden. Details: `docs/PRODUCTION_V3.md`.
+
 ## v3: Piste-Jahr abschliessen
 
 - Am Ende eines Piste-Jahres (nach Kartenvergabe) in v3 unter **Piste → SOC & Talent Card** als Admin **"Close Piste year {Jahr}"** drücken.

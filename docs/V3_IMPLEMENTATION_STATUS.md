@@ -14,9 +14,10 @@ It complements `PROJECT_STRUCTURE_V3.md` (architecture) and the logic docs in th
 | Item | Value |
 |---|---|
 | Server / DB | `sql-skthun-divingeval-prod.database.windows.net` / `sqldb-divingeval-prod` (serverless GP_S_Gen5_1) |
+| Production | v3 web app `app-skthun-divingeval-v3` next to v2, see `docs/PRODUCTION_V3.md` |
 | Backend login | `appsvc_user` (db_datareader + db_datawriter) – same credentials as the v2 app (`.streamlit/secrets.toml`) |
 | Admin / DDL | `sqladmin` password is unknown and the Key Vault copy is stale. Instead `admin@skthun.onmicrosoft.com` is **Entra ID admin** of the server (set 2026-12-19). DDL is run with an Entra access token (see RUNBOOK) or via the Azure Portal query editor with Entra login. |
-| Connection handling | `backend/app/db/connection.py` keeps one pypyodbc connection (`autocommit=True`). Azure drops idle connections (`08S01 Communication link failure`) → the layer **reconnects and retries once** automatically. First request after a pause may take a few seconds (auto-resume). |
+| Connection handling | `backend/app/db/connection.py` (driver `odbc` locally, `pymssql` on Azure – `DB_DRIVER`) keeps one connection (`autocommit=True`). Azure drops idle connections (`08S01 Communication link failure`) → the layer **reconnects and retries once** automatically. First request after a pause may take a few seconds (auto-resume). |
 | Local dev | Vite listens on `::1`, uvicorn on `127.0.0.1` → `frontend/.env` uses `VITE_API_URL=http://127.0.0.1:8000/api`; the Vite proxy also targets `127.0.0.1:8000`. |
 
 ### v2 tables used by v3 (read **and** write)
@@ -123,11 +124,13 @@ Detailed rules and decisions: **`docs/PISTE_V3_PLAN.md`**. Everything is compute
 
 Frozen years: a Piste year is either **open** (live calculation, editable) or **closed** (snapshot in the v2 tables, read-only) – table `piste_years` (`sqltables/create_piste_years_v3.sql`), admin action "Close Piste year" on the SOC page; 2024–2026 are closed by migration and cannot be reopened. Status flags: injured = info only, foreign = max. Regional, withdrawn "national" = max. Regional, withdrawn "full" = no card.
 
-## 7. Auth (dev state)
+## 7. Auth
 
-`POST /api/auth/login` (alias `/login`) is still a **mock**: any password, role derived from the e-mail
-(`admin` → admin, `federation` → federation, otherwise athlete). Use e.g. `admin@example.com`.
-Real Entra ID login is configured in settings but not wired yet.
+- **Production** (`AUTH_MODE=easyauth`, since 2026-12-20): Microsoft / Entra sign-in via Azure App Service Authentication; roles from Entra groups
+  (`sad-divingeval-admin` → admin, `sad-divingeval-federation` → federation, `sad-divingeval-club` → club; no group → no access).
+  Setup, adding users, deployment and rollback: **`docs/PRODUCTION_V3.md`**.
+- **Local development** (`AUTH_MODE=dev`, default): mock login, any password, role from the e-mail
+  (`admin@example.com` → admin, `federation@…` → federation, otherwise athlete).
 
 ---
 
@@ -137,5 +140,4 @@ Real Entra ID login is configured in settings but not wired yet.
 2. Judge evaluation thresholds (`passed`), course reminder workflow.
 3. `nationalteam` to be derived from squad membership instead of manual flag.
 4. E-mail/phone for athletes who are also judges (the `athletes` table has no such columns).
-5. Widen write permissions beyond Admin (federation/club/coach per station) once roles are final.
-6. Real Entra ID authentication.
+5. Widen write permissions beyond Admin (federation/club/coach per station) once roles are final; club-scoped data for the club role.

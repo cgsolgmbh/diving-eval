@@ -9,8 +9,10 @@ export type PersonRole = 'Athlete' | 'Coach' | 'Judge' | 'Chef of Sport' | 'Pres
 export interface User {
   user_id: string;
   email: string;
+  name?: string | null;
   role: UserRole;
   is_guest: boolean;
+  auth?: 'dev' | 'entra';
 }
 
 export interface AuthContext {

@@ -44,3 +44,7 @@ pubprofile.xml
 
 # Vite build output
 frontend/dist/
+
+# v3 deploy artefacts
+.deploy_v3/
+deploy_v3.zip
