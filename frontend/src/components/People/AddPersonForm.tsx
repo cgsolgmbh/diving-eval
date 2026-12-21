@@ -203,18 +203,16 @@ export const AddPersonForm = ({ onClose, onSuccess, initialRole }: AddPersonForm
             </select>
           </div>
 
-          {!isAthlete && (
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
-                <input type="email" name="email" value={formData.email} onChange={handleChange} className={inputClass} placeholder="name@example.com" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
-                <input type="text" name="phone" value={formData.phone} onChange={handleChange} className={inputClass} placeholder="+41 79 ..." />
-              </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+              <input type="email" name="email" value={formData.email} onChange={handleChange} className={inputClass} placeholder="optional" />
             </div>
-          )}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
+              <input type="text" name="phone" value={formData.phone} onChange={handleChange} className={inputClass} placeholder="optional" />
+            </div>
+          </div>
 
           {isJudge && (
             <div className="border-t pt-4">

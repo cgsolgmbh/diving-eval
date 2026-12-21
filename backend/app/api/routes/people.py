@@ -217,15 +217,50 @@ def _attach_judge_data(person: dict, judges_map: dict) -> None:
         person.update(judges_map.get(person["id"], {"judge_status": "active", **_judge_course_due(None)}))
 
 
+# ---------------------------------------------------------------------------
+# Athlete contact data (v3 table athlete_contacts; dbo.athletes has no contact columns)
+# ---------------------------------------------------------------------------
+
+def _contacts_table_exists(db: DatabaseConnection) -> bool:
+    return bool(db.execute_query("SELECT COUNT(*) AS n FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'athlete_contacts'")[0]["n"])
+
+
+def _load_athlete_contacts(db: DatabaseConnection) -> dict:
+    if not _contacts_table_exists(db):
+        return {}
+    rows = db.execute_query("SELECT CAST(athlete_id AS NVARCHAR(36)) AS aid, email, phone FROM athlete_contacts")
+    return {r["aid"].upper(): {"email": r.get("email"), "phone": r.get("phone")} for r in rows}
+
+
+def _save_athlete_contact(db: DatabaseConnection, athlete_id: str, email: Optional[str], phone: Optional[str]) -> None:
+    """Upsert e-mail / phone of an athlete. None = leave unchanged, "" = clear."""
+    if (email is None and phone is None) or not _contacts_table_exists(db):
+        return
+    existing = db.execute_query("SELECT email, phone FROM athlete_contacts WHERE athlete_id = ?", (athlete_id,))
+    new_email = (email.strip() or None) if email is not None else (existing[0]["email"] if existing else None)
+    new_phone = (phone.strip() or None) if phone is not None else (existing[0]["phone"] if existing else None)
+    if existing:
+        if new_email is None and new_phone is None:
+            db.execute_update("DELETE FROM athlete_contacts WHERE athlete_id = ?", (athlete_id,))
+        else:
+            db.execute_update("UPDATE athlete_contacts SET email = ?, phone = ?, updated_at = SYSUTCDATETIME() WHERE athlete_id = ?",
+                              (new_email, new_phone, athlete_id))
+    elif new_email is not None or new_phone is not None:
+        db.execute_update("INSERT INTO athlete_contacts (athlete_id, email, phone) VALUES (?, ?, ?)", (athlete_id, new_email, new_phone))
+
+
 def _load_all_people(db: DatabaseConnection) -> list:
     """Athletes (from `athletes`) + everyone else (from `people`), each with all roles and judge data."""
     tables_ready = _people_tables_exist(db)
     roles_map = _load_roles_map(db) if tables_ready else {}
     judges_map = _load_judges_map(db) if tables_ready else {}
 
+    contacts = _load_athlete_contacts(db)
     result = []
     for a in _load_athletes_from_db(db):
         a["id"] = (a.get("id") or "").upper()
+        a["email"] = (contacts.get(a["id"]) or {}).get("email")
+        a["phone"] = (contacts.get(a["id"]) or {}).get("phone")
         a["roles"] = ["Athlete"] + roles_map.get(a["id"], [])
         a["role"] = "Athlete"
         a["source"] = "athletes"
@@ -519,6 +554,7 @@ async def create_person(
                 ),
             )
             new_id = created["id"]
+            _save_athlete_contact(db, new_id, payload.email, payload.phone)
             if extra:
                 _apply_extra_roles(db, new_id, roles, payload.judge)
         else:
@@ -565,6 +601,7 @@ async def update_person(
                     nationalteam=payload.nationalteam,
                 ),
             )
+            _save_athlete_contact(db, person_id, payload.email, payload.phone)
             if roles is not None:
                 _apply_extra_roles(db, person_id, roles, payload.judge)
             elif payload.judge is not None and _people_tables_exist(db) and "Judge" in _load_roles_map(db).get(person_id.upper(), []):
@@ -594,6 +631,8 @@ async def delete_person(
         if athlete:
             deleted_results = db.execute_update("DELETE FROM pisteresults WHERE athlete_id = ?", (person_id,))
             _delete_role_data(db, person_id)
+            if _contacts_table_exists(db):
+                db.execute_update("DELETE FROM athlete_contacts WHERE athlete_id = ?", (person_id,))
             db.execute_update("DELETE FROM athletes WHERE id = ?", (person_id,))
             logger.info(f"Deleted athlete {athlete.get('first_name')} {athlete.get('last_name')} ({person_id}); pisteresults: {deleted_results}")
             return {"status": "success", "message": "Athlete deleted", "data": {"id": person_id, "deleted_pisteresults": deleted_results}}

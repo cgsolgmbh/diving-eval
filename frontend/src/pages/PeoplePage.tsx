@@ -9,7 +9,7 @@ import { Person, PersonRole } from '../types';
 import { formatSwissDate } from '../utils/date';
 import { Plus, Loader, ArrowUp, ArrowDown, ArrowUpDown, Search, X, Pencil, Trash2 } from 'lucide-react';
 
-type ColumnKey = 'last_name' | 'first_name' | 'roles' | 'birth_date' | 'vintage' | 'category' | 'sex' | 'club' | 'email' | 'nationalteam' | 'active';
+type ColumnKey = 'last_name' | 'first_name' | 'roles' | 'birth_date' | 'vintage' | 'category' | 'sex' | 'club' | 'email' | 'phone' | 'nationalteam' | 'active';
 
 interface ColumnDef {
   key: ColumnKey;
@@ -37,6 +37,7 @@ const COLUMNS: ColumnDef[] = [
   { key: 'sex', label: 'Sex', display: p => p.sex || '' },
   { key: 'club', label: 'Club', display: p => p.club || '' },
   { key: 'email', label: 'Email', display: p => p.email || '' },
+  { key: 'phone', label: 'Phone', display: p => p.phone || '' },
   { key: 'nationalteam', label: 'National team', display: p => (p.nationalteam === 'yes' ? 'Yes' : p.nationalteam === 'no' ? 'No' : '') },
   { key: 'active', label: 'Status', display: p => (p.active === false ? 'Inactive' : 'Active') },
 ];

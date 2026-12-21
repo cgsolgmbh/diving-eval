@@ -79,6 +79,7 @@
 - Der App-Benutzer `appsvc_user` ist `db_datareader` + `db_datawriter` und bekommt Rechte auf neue Tabellen automatisch, darf aber selbst keine Tabellen anlegen.
 - Bisherige v3-Skripte (idempotent, rein additiv):
   - `sqltables/create_people_v3.sql` – people, people_roles, judges, judge_evaluations (ausgeführt 2026-12-19)
+  - `sqltables/create_athlete_contacts_v3.sql` – athlete_contacts (E-Mail/Telefon für Athleten; ausgeführt 2026-12-21)
   - `sqltables/create_piste_years_v3.sql` – piste_years (Status offen/geschlossen pro Piste-Jahr, 2024–2026 als geschlossen gesetzt; ausgeführt 2026-12-20)
 
 ## v3: Produktivbetrieb

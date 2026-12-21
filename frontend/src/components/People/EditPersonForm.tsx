@@ -87,11 +87,11 @@ export const EditPersonForm = ({ person, onClose, onSuccess }: EditPersonFormPro
       // Athletes keep "Athlete" implicitly; extra roles are stored in people_roles
       roles: isAthlete ? (['Athlete', ...roles.filter(r => r !== 'Athlete')] as PersonRole[]) : roles,
     };
+    payload.email = formData.email.trim();
+    payload.phone = formData.phone.trim();
     if (isAthlete) {
       payload.nationalteam = formData.nationalteam;
     } else {
-      payload.email = formData.email.trim();
-      payload.phone = formData.phone.trim();
       payload.active = formData.active;
     }
     if (isJudge) {
@@ -191,6 +191,17 @@ export const EditPersonForm = ({ person, onClose, onSuccess }: EditPersonFormPro
             </select>
           </div>
 
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+              <input type="email" name="email" value={formData.email} onChange={handleChange} className={inputClass} placeholder="optional" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
+              <input type="text" name="phone" value={formData.phone} onChange={handleChange} className={inputClass} placeholder="optional" />
+            </div>
+          </div>
+
           {isAthlete ? (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">National team</label>
@@ -201,26 +212,14 @@ export const EditPersonForm = ({ person, onClose, onSuccess }: EditPersonFormPro
               <p className="text-xs text-gray-500 mt-1">Year, category and birth quarter are recalculated from the date of birth.</p>
             </div>
           ) : (
-            <>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
-                  <input type="email" name="email" value={formData.email} onChange={handleChange} className={inputClass} />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
-                  <input type="text" name="phone" value={formData.phone} onChange={handleChange} className={inputClass} />
-                </div>
-              </div>
-              <label className="flex items-center gap-2 text-sm text-gray-700">
-                <input
-                  type="checkbox"
-                  checked={formData.active}
-                  onChange={e => setFormData(prev => ({ ...prev, active: e.target.checked }))}
-                />
-                Active
-              </label>
-            </>
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input
+                type="checkbox"
+                checked={formData.active}
+                onChange={e => setFormData(prev => ({ ...prev, active: e.target.checked }))}
+              />
+              Active
+            </label>
           )}
 
           {isJudge && (

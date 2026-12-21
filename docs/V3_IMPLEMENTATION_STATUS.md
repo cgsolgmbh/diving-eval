@@ -39,6 +39,7 @@ It complements `PROJECT_STRUCTURE_V3.md` (architecture) and the logic docs in th
 | `people_roles` | Extra roles per person: `Judge`, `Coach`, `Chef of Sport`, `President`, `Club Contact`. `person_id` = `athletes.id` **or** `people.id` (no FK on purpose) → **any person can have any combination of roles**, incl. Athlete + Judge. |
 | `judges` | Judge data: `judge_level` (diploma, free text), `status` active/inactive, `last_course_date` (refresher course/test due every **2 years**), notes. |
 | `judge_evaluations` | Evaluations at competitions: date, competition (text, optional `competition_id`), `percent_achieved`, `passed` (not yet used), notes. |
+| `athlete_contacts` | E-mail / phone of athletes (the v2 table `athletes` has no contact columns and stays untouched). Key `athlete_id`. Created 2026-12-21 with `sqltables/create_athlete_contacts_v3.sql`. |
 | `piste_years` | Piste year status `open` / `closed` (+ closed_at / closed_by / note). Created 2026-12-20 with `sqltables/create_piste_years_v3.sql`; 2024–2026 seeded as closed. |
 
 The script is idempotent and contains no destructive statements. `appsvc_user` gets access automatically (role membership).
@@ -139,5 +140,4 @@ Frozen years: a Piste year is either **open** (live calculation, editable) or **
 1. Piste: CSV import of Sporttest / results / questionnaire; reference-table maintenance UI (scoretables, agecategories, pisterefminpoints, pisterefcomppoints, selectionpoints, thresholds); questionnaire item texts; the official PISTE document must be adapted to the v2 practice (Top 3 across all heights).
 2. Judge evaluation thresholds (`passed`), course reminder workflow.
 3. `nationalteam` to be derived from squad membership instead of manual flag.
-4. E-mail/phone for athletes who are also judges (the `athletes` table has no such columns).
 5. Widen write permissions beyond Admin (federation/club/coach per station) once roles are final; club-scoped data for the club role.
