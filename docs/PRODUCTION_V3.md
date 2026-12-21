@@ -55,6 +55,11 @@ scripts/deploy_v3.sh           # builds the frontend, packages backend + static,
 Deploys go only to the v3 web app. **Do not push to `main`** – that triggers the v2 deployment workflow.
 
 ## Checks / troubleshooting
+- **2026-12-21: first productive sign-in with `christian.greuter@skthun.ch` (admin) confirmed working.**
+- Login page shows an e-mail/password form instead of "Sign in with Microsoft" → the frontend cannot reach the API
+  (wrong `VITE_API_URL` in the build). The deploy script sets `MSYS_NO_PATHCONV=1` because Git Bash otherwise rewrites
+  `/api` to `C:/Program Files/Git/api`, and it aborts if the bundle contains a local API URL. Production builds never fall back to the mock login.
+- "No access" after sign-in → the account is in none of the three groups; add it and sign out / in again.
 - Health: `https://app-skthun-divingeval-v3.azurewebsites.net/api/health` → `{"status":"ok","auth_mode":"easyauth"}`
 - Who am I / which role: `/api/auth/me` (after sign-in)
 - Logs: `az webapp log tail -g rg-divingeval-prod-chn -n app-skthun-divingeval-v3`
