@@ -22,7 +22,10 @@ export const authService = {
     try {
       cachedConfig = await api.get<AuthConfig>('/auth/config');
     } catch {
-      cachedConfig = { mode: 'dev', login_url: '', logout_url: '' };
+      // Production builds must never fall back to the mock login
+      cachedConfig = import.meta.env.PROD
+        ? { mode: 'easyauth', login_url: '/.auth/login/aad?post_login_redirect_uri=/', logout_url: '/.auth/logout?post_logout_redirect_uri=/' }
+        : { mode: 'dev', login_url: '', logout_url: '' };
     }
     return cachedConfig;
   },

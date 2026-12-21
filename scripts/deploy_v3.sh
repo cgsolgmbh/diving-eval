@@ -23,7 +23,12 @@ ZIP="$ROOT/deploy_v3.zip"
 
 echo "==> Building frontend"
 cd "$ROOT/frontend"
-VITE_API_URL=/api npx vite build
+# MSYS_NO_PATHCONV: stop Git Bash from turning "/api" into "C:/Program Files/Git/api"
+MSYS_NO_PATHCONV=1 VITE_API_URL=/api npx vite build
+if grep -lq "Program Files\|127\.0\.0\.1\|localhost:8000" dist/assets/*.js; then
+  echo "ERROR: built frontend contains a local API URL – aborting deploy" >&2
+  exit 1
+fi
 
 echo "==> Packaging"
 rm -rf "$OUT" "$ZIP"
