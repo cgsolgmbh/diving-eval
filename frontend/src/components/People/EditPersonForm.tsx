@@ -3,6 +3,7 @@ import { Person, PersonRole } from '../../types';
 import { personService, PersonUpdateInput } from '../../services/personService';
 import { clubService, Club } from '../../services/clubService';
 import { toSwissFormat, toIsoFormat } from '../../utils/date';
+import { JudgeLevelSelect, splitLevels } from '../Judges/JudgeLevelSelect';
 
 interface EditPersonFormProps {
   person: Person;
@@ -21,6 +22,7 @@ export const EditPersonForm = ({ person, onClose, onSuccess }: EditPersonFormPro
   const [roles, setRoles] = useState<PersonRole[]>(person.roles || [person.role]);
   const [birthDateText, setBirthDateText] = useState(toSwissFormat(person.birth_date));
   const [lastCourseText, setLastCourseText] = useState(toSwissFormat(person.last_course_date));
+  const [judgeLevels, setJudgeLevels] = useState<string[]>(person.judge_levels || splitLevels(person.judge_level));
   const [formData, setFormData] = useState({
     first_name: person.first_name || '',
     last_name: person.last_name || '',
@@ -96,7 +98,7 @@ export const EditPersonForm = ({ person, onClose, onSuccess }: EditPersonFormPro
     }
     if (isJudge) {
       payload.judge = {
-        judge_level: formData.judge_level.trim(),
+        judge_level: judgeLevels,
         status: formData.judge_status,
         last_course_date: courseIso || '',
       };
@@ -226,9 +228,9 @@ export const EditPersonForm = ({ person, onClose, onSuccess }: EditPersonFormPro
             <div className="border-t pt-4">
               <h3 className="text-sm font-semibold text-gray-800 mb-3">Judge details</h3>
               <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Diploma level</label>
-                  <input type="text" name="judge_level" value={formData.judge_level} onChange={handleChange} className={inputClass} placeholder="e.g. Regional, National" />
+                <div className="col-span-2">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Diploma levels</label>
+                  <JudgeLevelSelect value={judgeLevels} onChange={setJudgeLevels} />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>

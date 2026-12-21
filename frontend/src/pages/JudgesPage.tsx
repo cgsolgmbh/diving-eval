@@ -164,7 +164,13 @@ export const JudgesPage: React.FC = () => {
                       <td className="px-4 py-3 font-medium">{judge.last_name}</td>
                       <td className="px-4 py-3 font-medium">{judge.first_name}</td>
                       <td className="px-4 py-3">{judge.club || '-'}</td>
-                      <td className="px-4 py-3">{judge.judge_level || '-'}</td>
+                      <td className="px-4 py-3">
+                        {(judge.judge_levels || []).length ? (
+                          <div className="flex flex-wrap gap-1">
+                            {(judge.judge_levels || []).map(l => <span key={l} className="px-1.5 py-0.5 rounded bg-gray-100 text-xs whitespace-nowrap">{l}</span>)}
+                          </div>
+                        ) : '-'}
+                      </td>
                       <td className="px-4 py-3">
                         <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${active ? 'bg-green-100 text-green-800' : 'bg-gray-200 text-gray-600'}`}>
                           {active ? 'Active' : 'Inactive'}

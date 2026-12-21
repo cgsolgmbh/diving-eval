@@ -3,6 +3,7 @@ import { personService, PersonCreateInput } from '../../services/personService';
 import { clubService, Club } from '../../services/clubService';
 import { PersonRole } from '../../types';
 import { toSwissFormat, toIsoFormat } from '../../utils/date';
+import { JudgeLevelSelect } from '../Judges/JudgeLevelSelect';
 
 interface AddPersonFormProps {
   onClose: () => void;
@@ -22,6 +23,7 @@ export const AddPersonForm = ({ onClose, onSuccess, initialRole }: AddPersonForm
   const [roles, setRoles] = useState<PersonRole[]>([initialRole || 'Athlete']);
   const [birthDateText, setBirthDateText] = useState(initialRole && initialRole !== 'Athlete' ? '' : '01.01.2008');
   const [lastCourseText, setLastCourseText] = useState('');
+  const [judgeLevels, setJudgeLevels] = useState<string[]>([]);
   const [formData, setFormData] = useState({
     first_name: '',
     last_name: '',
@@ -102,7 +104,7 @@ export const AddPersonForm = ({ onClose, onSuccess, initialRole }: AddPersonForm
     };
     if (isJudge) {
       payload.judge = {
-        judge_level: formData.judge_level.trim() || undefined,
+        judge_level: judgeLevels,
         status: formData.judge_status,
         last_course_date: courseIso || undefined,
       };
@@ -218,9 +220,9 @@ export const AddPersonForm = ({ onClose, onSuccess, initialRole }: AddPersonForm
             <div className="border-t pt-4">
               <h3 className="text-sm font-semibold text-gray-800 mb-3">Judge details</h3>
               <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Diploma level</label>
-                  <input type="text" name="judge_level" value={formData.judge_level} onChange={handleChange} className={inputClass} placeholder="e.g. Regional, National" />
+                <div className="col-span-2">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Diploma levels</label>
+                  <JudgeLevelSelect value={judgeLevels} onChange={setJudgeLevels} />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>

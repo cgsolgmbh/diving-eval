@@ -11,7 +11,7 @@ Design (see sqltables/create_people_v3.sql):
 import logging
 import uuid
 from datetime import date
-from typing import List, Optional
+from typing import List, Optional, Union
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
@@ -36,6 +36,45 @@ router = APIRouter()
 EXTRA_ROLES = ["Judge", "Coach", "Chef of Sport", "President", "Club Contact"]
 ALL_ROLES = ["Athlete"] + EXTRA_ROLES
 JUDGE_STATUSES = ("active", "inactive")
+# Judge diploma levels (multi-select). Stored in judges.judge_level as "; "-separated list.
+JUDGE_LEVELS = [
+    "Sprungrichter",                 # judging regional competitions in Switzerland
+    "Schiedsrichter",                # judging and refereeing Swiss competitions
+    "Richterbrevet High Diving",
+    "TDC Cat 1 (LEN)",
+    "TDC Cat 2 (LEN)",
+    "TDC Cat 3 (LEN)",
+    "WA Bronze (World Aquatics)",
+    "WA Silver (World Aquatics)",
+    "WA Gold (World Aquatics)",
+]
+LEVEL_SEPARATOR = "; "
+
+
+def split_levels(value) -> List[str]:
+    if not value:
+        return []
+    if isinstance(value, list):
+        items = value
+    else:
+        items = str(value).split(";")
+    out = []
+    for item in items:
+        item = str(item).strip()
+        if item and item not in out:
+            out.append(item)
+    return out
+
+
+def normalize_levels(value) -> Optional[str]:
+    """Accept a list or a ;-separated string, validate against JUDGE_LEVELS (case-insensitive), keep the official order."""
+    items = split_levels(value)
+    unknown = [i for i in items if i.lower() not in {l.lower() for l in JUDGE_LEVELS}]
+    if unknown:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=f"Unknown judge level(s): {', '.join(unknown)}")
+    chosen = {i.lower() for i in items}
+    ordered = [l for l in JUDGE_LEVELS if l.lower() in chosen]
+    return LEVEL_SEPARATOR.join(ordered) or None
 JUDGE_COURSE_INTERVAL_YEARS = 2
 
 
@@ -44,7 +83,7 @@ JUDGE_COURSE_INTERVAL_YEARS = 2
 # ----------------------------------------------------------------------------
 
 class JudgeFields(BaseModel):
-    judge_level: Optional[str] = None
+    judge_level: Optional[Union[str, List[str]]] = None   # list of JUDGE_LEVELS (or ;-separated string)
     status: Optional[str] = None            # 'active' | 'inactive'
     last_course_date: Optional[str] = None  # ISO yyyy-mm-dd
     notes: Optional[str] = None
@@ -201,6 +240,7 @@ def _load_judges_map(db: DatabaseConnection) -> dict:
         pct = r.get("last_evaluation_percent")
         out[r["person_id"].upper()] = {
             "judge_level": r.get("judge_level"),
+            "judge_levels": split_levels(r.get("judge_level")),
             "judge_status": r.get("status") or "active",
             "last_course_date": _iso(last_course),
             "judge_notes": r.get("notes"),
@@ -365,7 +405,7 @@ def _upsert_judge(db: DatabaseConnection, person_id: str, fields: Optional[Judge
     if exists:
         sets, params = [], []
         if fields.judge_level is not None:
-            sets.append("judge_level = ?"); params.append(fields.judge_level.strip() or None)
+            sets.append("judge_level = ?"); params.append(normalize_levels(fields.judge_level))
         if status_value:
             sets.append("status = ?"); params.append(status_value)
         if fields.last_course_date is not None:
@@ -381,7 +421,7 @@ def _upsert_judge(db: DatabaseConnection, person_id: str, fields: Optional[Judge
             "INSERT INTO judges (person_id, judge_level, status, last_course_date, notes) VALUES (?, ?, ?, ?, ?)",
             (
                 person_id,
-                (fields.judge_level or "").strip() or None,
+                normalize_levels(fields.judge_level),
                 status_value or "active",
                 last_course.isoformat() if last_course else None,
                 (fields.notes or "").strip() or None,

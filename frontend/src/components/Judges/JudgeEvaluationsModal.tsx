@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Person, JudgeEvaluation } from '../../types';
 import { judgesService } from '../../services/judgesService';
+import { api } from '../../services/api';
 import { formatSwissDate, toIsoFormat, toSwissFormat, todayIso } from '../../utils/date';
 import { Loader, Trash2, X } from 'lucide-react';
 
@@ -22,6 +23,15 @@ export const JudgeEvaluationsModal = ({ judge, canEdit, onClose, onChanged }: Ju
   const [dateText, setDateText] = useState(toSwissFormat(todayIso()));
   const [competition, setCompetition] = useState('');
   const [percent, setPercent] = useState('');
+  const [competitions, setCompetitions] = useState<{ id: number; name: string; start_date: string }[]>([]);
+  const [passPercent, setPassPercent] = useState(91);
+
+  useEffect(() => {
+    api.get<{ data: { id: number; name: string; start_date: string }[] }>('/competitions')
+      .then(r => setCompetitions(r.data || []))
+      .catch(() => undefined);
+    judgesService.getOptions().then(o => setPassPercent(o.pass_percent)).catch(() => undefined);
+  }, []);
   const [notes, setNotes] = useState('');
 
   useEffect(() => {
@@ -84,7 +94,7 @@ export const JudgeEvaluationsModal = ({ judge, canEdit, onClose, onChanged }: Ju
           <div>
             <h2 className="text-xl font-bold">Evaluations: {judge.first_name} {judge.last_name}</h2>
             <p className="text-sm text-gray-500">
-              Pass thresholds are not defined yet; the % achieved is recorded per competition.
+              Passed from {passPercent}% achieved (preliminary rule). Pick a competition from the list or type any text.
             </p>
           </div>
           <button onClick={onClose} className="text-gray-500 hover:text-gray-800">
@@ -104,7 +114,10 @@ export const JudgeEvaluationsModal = ({ judge, canEdit, onClose, onChanged }: Ju
             </div>
             <div className="md:col-span-2">
               <label className="block text-xs font-medium text-gray-600 mb-1">Competition</label>
-              <input type="text" value={competition} onChange={e => setCompetition(e.target.value)} placeholder="e.g. Swiss Championships 2026" className={inputClass} />
+              <input type="text" list="judge-eval-competitions" value={competition} onChange={e => setCompetition(e.target.value)} placeholder="select or type…" className={inputClass} />
+              <datalist id="judge-eval-competitions">
+                {competitions.map(c => <option key={c.id} value={c.name}>{formatSwissDate(c.start_date)}</option>)}
+              </datalist>
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">% achieved</label>
@@ -133,6 +146,7 @@ export const JudgeEvaluationsModal = ({ judge, canEdit, onClose, onChanged }: Ju
                 <th className="px-3 py-2 text-left font-semibold">Date</th>
                 <th className="px-3 py-2 text-left font-semibold">Competition</th>
                 <th className="px-3 py-2 text-right font-semibold">%</th>
+                <th className="px-3 py-2 text-left font-semibold">Result</th>
                 <th className="px-3 py-2 text-left font-semibold">Notes</th>
                 {canEdit && <th className="px-3 py-2" />}
               </tr>
@@ -140,7 +154,7 @@ export const JudgeEvaluationsModal = ({ judge, canEdit, onClose, onChanged }: Ju
             <tbody>
               {evaluations.length === 0 ? (
                 <tr>
-                  <td colSpan={canEdit ? 5 : 4} className="px-3 py-6 text-center text-gray-500">No evaluations yet</td>
+                  <td colSpan={canEdit ? 6 : 5} className="px-3 py-6 text-center text-gray-500">No evaluations yet</td>
                 </tr>
               ) : (
                 evaluations.map(ev => (
@@ -148,6 +162,11 @@ export const JudgeEvaluationsModal = ({ judge, canEdit, onClose, onChanged }: Ju
                     <td className="px-3 py-2 whitespace-nowrap">{formatSwissDate(ev.evaluation_date)}</td>
                     <td className="px-3 py-2">{ev.competition || '-'}</td>
                     <td className="px-3 py-2 text-right font-mono">{ev.percent != null ? `${ev.percent}%` : '-'}</td>
+                    <td className="px-3 py-2">
+                      {ev.passed == null ? <span className="text-gray-400">-</span>
+                        : ev.passed ? <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">passed</span>
+                        : <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">failed</span>}
+                    </td>
                     <td className="px-3 py-2 text-gray-600">{ev.notes || ''}</td>
                     {canEdit && (
                       <td className="px-3 py-2 text-right">

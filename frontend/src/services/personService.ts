@@ -3,7 +3,7 @@ import { Person, PersonRole } from '../types';
 
 /** Judge-specific fields (stored in table `judges`) */
 export interface JudgeFieldsInput {
-  judge_level?: string;
+  judge_level?: string[];  // diploma levels (multi-select)
   status?: 'active' | 'inactive';
   last_course_date?: string; // ISO yyyy-mm-dd
   notes?: string;

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Person } from '../../types';
 import { judgesService } from '../../services/judgesService';
 import { toSwissFormat, toIsoFormat } from '../../utils/date';
+import { JudgeLevelSelect, splitLevels } from './JudgeLevelSelect';
 
 interface EditJudgeFormProps {
   judge: Person;
@@ -15,6 +16,7 @@ export const EditJudgeForm = ({ judge, onClose, onSuccess }: EditJudgeFormProps)
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastCourseText, setLastCourseText] = useState(toSwissFormat(judge.last_course_date));
+  const [judgeLevels, setJudgeLevels] = useState<string[]>(judge.judge_levels || splitLevels(judge.judge_level));
   const [formData, setFormData] = useState({
     judge_level: judge.judge_level || '',
     status: (judge.judge_status || 'active') as 'active' | 'inactive',
@@ -37,7 +39,7 @@ export const EditJudgeForm = ({ judge, onClose, onSuccess }: EditJudgeFormProps)
     setLoading(true);
     try {
       await judgesService.update(judge.id, {
-        judge_level: formData.judge_level.trim(),
+        judge_level: judgeLevels,
         status: formData.status,
         last_course_date: courseIso || '',
         notes: formData.notes.trim(),
@@ -62,15 +64,8 @@ export const EditJudgeForm = ({ judge, onClose, onSuccess }: EditJudgeFormProps)
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Diploma level</label>
-            <input
-              type="text"
-              name="judge_level"
-              value={formData.judge_level}
-              onChange={handleChange}
-              placeholder="e.g. Regional, National, FINA"
-              className={inputClass}
-            />
+            <label className="block text-sm font-medium text-gray-700 mb-1">Diploma levels</label>
+            <JudgeLevelSelect value={judgeLevels} onChange={setJudgeLevels} />
           </div>
 
           <div>

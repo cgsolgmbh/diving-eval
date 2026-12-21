@@ -13,7 +13,17 @@ export interface EvaluationInput {
 
 const detail = (error: any, fallback: string) => new Error(error.response?.data?.detail || fallback);
 
+export interface JudgeOptions {
+  levels: string[];
+  pass_percent: number;
+}
+
 export const judgesService = {
+  async getOptions(): Promise<JudgeOptions> {
+    const response = await api.get<{ data: JudgeOptions }>('/judges/options');
+    return response.data;
+  },
+
   async getAll(): Promise<Person[]> {
     const response = await api.get<{ data: Person[] }>('/judges');
     return response.data || [];

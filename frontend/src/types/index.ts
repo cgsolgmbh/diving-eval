@@ -47,6 +47,7 @@ export interface Person {
   source?: 'athletes' | 'people';
   // Judge-specific fields (only when roles include "Judge")
   judge_level?: string;
+  judge_levels?: string[];
   judge_status?: 'active' | 'inactive';
   last_course_date?: string;
   judge_notes?: string;

@@ -24,6 +24,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+# Evaluation result: passed when the % achieved reaches this threshold (preliminary rule, 2026-12-21;
+# may differ per competition / level – to be clarified by the product owner).
+EVALUATION_PASS_PERCENT = 91.0
+
+
 class EvaluationCreate(BaseModel):
     evaluation_date: str          # ISO yyyy-mm-dd
     competition: Optional[str] = None
@@ -63,6 +68,13 @@ def _load_evaluations(db: DatabaseConnection, person_id: str) -> list:
             "created_at": _iso(r.get("created_at")),
         })
     return out
+
+
+@router.get("/judges/options")
+async def judge_options(current_user: dict = Depends(get_current_user)):
+    """Diploma levels (multi-select) and the evaluation pass threshold."""
+    from app.api.routes.people import JUDGE_LEVELS
+    return {"status": "success", "data": {"levels": JUDGE_LEVELS, "pass_percent": EVALUATION_PASS_PERCENT}}
 
 
 @router.get("/judges")
@@ -146,16 +158,31 @@ async def add_evaluation(
         eval_date = _parse_date(payload.evaluation_date, "Datum", required=True)
         if payload.percent is not None and not (0 <= payload.percent <= 100):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Prozent muss zwischen 0 und 100 liegen")
+        # competition: free text; if it matches an existing competition (or an id is given) link it
+        comp_name = (payload.competition or "").strip() or None
+        comp_id = payload.competition_id
+        if comp_id is not None:
+            row = db.execute_query("SELECT Name FROM competitions WHERE id = ?", (comp_id,))
+            if row:
+                comp_name = comp_name or row[0]["name"]
+            else:
+                comp_id = None
+        elif comp_name:
+            row = db.execute_query("SELECT id FROM competitions WHERE LOWER(Name) = LOWER(?)", (comp_name,))
+            comp_id = row[0]["id"] if row else None
+        passed = payload.passed
+        if passed is None and payload.percent is not None:
+            passed = payload.percent >= EVALUATION_PASS_PERCENT
         db.execute_update(
             "INSERT INTO judge_evaluations (person_id, evaluation_date, competition, competition_id, percent_achieved, passed, notes) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 person_id,
                 eval_date.isoformat(),
-                (payload.competition or "").strip() or None,
-                payload.competition_id,
+                comp_name,
+                comp_id,
                 payload.percent,
-                None if payload.passed is None else (1 if payload.passed else 0),
+                None if passed is None else (1 if passed else 0),
                 (payload.notes or "").strip() or None,
             ),
         )

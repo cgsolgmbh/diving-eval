@@ -79,7 +79,9 @@ The script is idempotent and contains no destructive statements. `appsvc_user` g
 **Frontend** `frontend/src/pages/JudgesPage.tsx`: active/inactive filter, overdue highlighting, evaluations modal (`JudgeEvaluationsModal`), edit judge details (`EditJudgeForm`).
 Menu *Judges* now only has **All Judges** and **Add Judge**; the dead entries *Judge Status* and *Training Records* were removed.
 
-**Open:** pass/fail thresholds for evaluations (product owner to clarify) – `passed` column is prepared.
+**Diploma levels (multi-select, 2026-12-21):** Sprungrichter (regional competitions CH) · Schiedsrichter (judging and refereeing Swiss competitions) · Richterbrevet High Diving · TDC Cat 1/2/3 (LEN) · WA Bronze/Silver/Gold (World Aquatics). Stored in `judges.judge_level` as "; "-separated list (column widened to NVARCHAR(500) with `sqltables/alter_judges_levels_v3.sql`); list maintained in `people.py` (`JUDGE_LEVELS`), served by `GET /api/judges/options`.
+
+**Evaluations:** competition field suggests the existing competitions and accepts free text; when the text matches a competition it is linked (`competition_id`). `passed` is set automatically: **≥ 91 % achieved = passed**, below = failed (preliminary rule, `EVALUATION_PASS_PERCENT` in `judges.py`). **Open:** rule may differ per competition / level – product owner to clarify.
 
 ---
 
